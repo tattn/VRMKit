@@ -198,11 +198,15 @@ package struct SpringBoneJointSetting {
 
     /// UniVRM adds a VRM 0.x hit radius to the collider's without checking it, so models
     /// with a negative one swing there; it is read as no radius instead of refusing them.
+    /// It also multiplies the gravity direction by the power as written, so a negative
+    /// power (which older Blender exporters let through) is read as the opposite direction.
     package init(vrm0BoneGroup group: VRM0.SecondaryAnimation.BoneGroup) throws {
         let hitRadius = Float(group.hitRadius)
+        let gravityPower = Float(group.gravityPower)
+        let gravityDir = VRM0.nodeSpace(group.gravityDir)
         self.init(stiffnessForce: Float(group.stiffness),
-                  gravityPower: Float(group.gravityPower),
-                  gravityDir: VRM0.nodeSpace(group.gravityDir),
+                  gravityPower: abs(gravityPower),
+                  gravityDir: gravityPower < 0 ? -gravityDir : gravityDir,
                   dragForce: Float(group.dragForce),
                   hitRadius: hitRadius < 0 ? 0 : hitRadius)
         try validate()

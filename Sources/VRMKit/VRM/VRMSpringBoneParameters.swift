@@ -12,7 +12,7 @@ package enum VRMSpringBoneParameters {
                                                  named name: String,
                                                  kind: VRMError.Kind = .dataInconsistent) throws {
         guard value.isFinite, value >= 0 else {
-            throw VRMError(kind: kind, message: "spring bone \(name) must be finite and nonnegative")
+            throw VRMError(kind: kind, message: "spring bone \(name) must be finite and nonnegative, not \(value)")
         }
     }
 

@@ -102,6 +102,21 @@ struct SpringBoneRuntimeTests {
         #expect(setting.hitRadius == 0)
     }
 
+    /// UniVRM pulls a VRM 0.x bone group whose gravity power is negative against its
+    /// gravity direction.
+    @Test
+    func testAVRM0NegativeGravityPowerPullsTheOtherWay() throws {
+        let group = try JSONDecoder().decode(
+            VRM0.SecondaryAnimation.BoneGroup.self,
+            from: Data(#"{"bones": [0], "gravityPower": -0.5, "gravityDir": {"x": 0, "y": -1, "z": 0}}"#.utf8)
+        )
+
+        let setting = try SpringBoneJointSetting(vrm0BoneGroup: group)
+
+        #expect(setting.gravityPower == 0.5)
+        #expect(setting.gravityDir * setting.gravityPower == SIMD3<Float>(0, 0.5, 0))
+    }
+
     /// The length a joint holds its tail at is the world distance to it, so a
     /// scaled joint swings the bone the length it is drawn at.
     @Test
