@@ -729,7 +729,7 @@ public class GLTFEntity: Entity {
             encoder.label = "VRMKit deformation"
             encoder.setComputePipelineState(context.pipeline)
             for (mesh, outputs) in deformations {
-                mesh.encodeDeformation(into: outputs, with: encoder)
+                mesh.encodeDeformation(into: outputs, with: encoder, of: commandBuffer)
             }
             encoder.endEncoding()
         }

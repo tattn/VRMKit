@@ -43,6 +43,46 @@ struct MeshDeformationTests {
         }
     }
 
+    /// A submit the GPU has yet to run deforms with the pose it was submitted with, whatever is
+    /// submitted after it.
+    @Test
+    func testQueuedDeformationKeepsItsPose() async throws {
+        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *), TestSupport.isMToonRenderingAvailable else { return }
+        let entity = try await TestSupport.sharedLoader(.seedSan).loadEntity()
+        let hips = try #require(entity.entity(for: .hips))
+        let source = try #require(entity.deformedMeshes.first { $0.source.skin != nil }?.source)
+        let rest = hips.transform.rotation
+        func pose(_ angle: Float) {
+            hips.transform.rotation = rest * simd_quatf(angle: angle, axis: SIMD3<Float>(0, 1, 0))
+            entity.invalidateSkinPose()
+            entity.flushDeformation()
+        }
+        func vertices(of copy: GLTFEntity) throws -> [UInt8] {
+            let mesh = try #require(copy.modelEntitiesInHierarchy.lazy.compactMap(\.deformedMesh).first { $0.source === source })
+            var bytes: [UInt8] = []
+            mesh.lowLevelMesh.withUnsafeBytes(bufferIndex: 0) {
+                bytes = Array($0.prefix(mesh.geometry.vertexCount * GLTFDeformedVertex.stride))
+            }
+            return bytes
+        }
+
+        let context = try GLTFDeformationContext.shared()
+        // Holds the queue until both poses are submitted.
+        let gate = try #require(context.device.makeSharedEvent())
+        let hold = try #require(context.commandQueue.makeCommandBuffer())
+        hold.encodeWaitForEvent(gate, value: 1)
+        hold.commit()
+        pose(0.5)
+        let queued = entity.snapshot()
+        pose(1)
+        gate.signaledValue = 1
+        try waitForDeformation()
+
+        pose(0.5)
+        try waitForDeformation()
+        #expect(try vertices(of: queued) == vertices(of: entity.snapshot()))
+    }
+
     /// Waits for the deformation submitted so far.
     @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
     private func waitForDeformation() throws {

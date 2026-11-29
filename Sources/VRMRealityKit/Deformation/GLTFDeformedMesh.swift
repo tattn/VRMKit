@@ -44,9 +44,25 @@ final class GLTFDeformedMesh {
     var isDeformationPending: Bool {
         needsDeformation && showsAnything && !isFrozen && source.isDeformable
     }
-    private let jointMatricesBuffer: MTLBuffer?
-    private let morphWeightsBuffer: MTLBuffer?
-    private let activeTargetsBuffer: MTLBuffer?
+    /// What the CPU writes for one dispatch to read.
+    private struct Inputs {
+        let jointMatrices: MTLBuffer?
+        let morphWeights: MTLBuffer?
+        let activeTargets: MTLBuffer?
+        /// The last submit that reads them.
+        var reader: MTLCommandBuffer?
+
+        var isFree: Bool {
+            guard let reader else { return true }
+            return reader.status == .completed || reader.status == .error
+        }
+    }
+
+    /// The GPU can still be deforming an earlier submit while the next one is encoded, and
+    /// writing into what that submit reads moves the vertices it writes: halfway through,
+    /// a joint holds its model-space pose without its inverse bind matrix. A set is written
+    /// again only once the submit reading it is over, and another one is made while all are busy.
+    private var inputs: [Inputs] = []
 
     var geometry: GLTFMeshGeometry { source.geometry }
 
@@ -60,7 +76,6 @@ final class GLTFDeformedMesh {
         self.drawnSlots = drawnSlots
         self.isFrozen = frozen
         let geometry = source.geometry
-        let device = source.context.device
         lease = try source.context.meshes.lease(source.descriptor)
         let lowLevelMesh = lease.mesh
         lowLevelMesh.withUnsafeMutableIndices { raw in
@@ -86,19 +101,6 @@ final class GLTFDeformedMesh {
             memset(base.advanced(by: length), 0, raw.count - length)
         }
         blendShapeWeights = Array(repeating: 0, count: geometry.blendShapeTargetCount)
-        if let skin = source.skin {
-            let identity = Array(repeating: matrix_identity_float4x4, count: max(skin.parentIndices.count, 1))
-            jointMatricesBuffer = device.makeBuffer(identity)
-        } else {
-            jointMatricesBuffer = nil
-        }
-        if geometry.hasBlendShapes {
-            morphWeightsBuffer = device.makeBuffer(length: geometry.blendShapeTargetCount * 4, options: .storageModeShared)
-            activeTargetsBuffer = device.makeBuffer(length: geometry.blendShapeTargetCount * 4, options: .storageModeShared)
-        } else {
-            morphWeightsBuffer = nil
-            activeTargetsBuffer = nil
-        }
     }
 
     // MARK: - Parts
@@ -172,16 +174,18 @@ final class GLTFDeformedMesh {
 
     /// Encodes this mesh's skinning and morphing into `outputs`, the buffers
     /// ``beginDeformation(using:)`` handed out to it and to the meshes drawing the same
-    /// source, on an encoder that already holds the context's pipeline.
-    func encodeDeformation(into outputs: [MTLBuffer], with encoder: MTLComputeCommandEncoder) {
+    /// source, on an encoder of `commandBuffer` that already holds the context's pipeline.
+    func encodeDeformation(into outputs: [MTLBuffer], with encoder: MTLComputeCommandEncoder,
+                           of commandBuffer: MTLCommandBuffer) {
         precondition((1...Self.maxOutputCount).contains(outputs.count))
         let context = source.context
         let geometry = source.geometry
+        let inputs = takeInputs(readBy: commandBuffer)
 
         var activeTargetCount = 0
-        if let morphWeightsBuffer, let activeTargetsBuffer {
-            let weights = morphWeightsBuffer.contents().assumingMemoryBound(to: Float.self)
-            let active = activeTargetsBuffer.contents().assumingMemoryBound(to: UInt32.self)
+        if let morphWeights = inputs.morphWeights, let activeTargets = inputs.activeTargets {
+            let weights = morphWeights.contents().assumingMemoryBound(to: Float.self)
+            let active = activeTargets.contents().assumingMemoryBound(to: UInt32.self)
             for (target, weight) in blendShapeWeights.enumerated() {
                 weights[target] = weight
                 if weight != 0 {
@@ -190,8 +194,8 @@ final class GLTFDeformedMesh {
                 }
             }
         }
-        if source.skin != nil, let jointMatricesBuffer, jointTransforms != nil {
-            writeJointMatrices(into: jointMatricesBuffer.contents().assumingMemoryBound(to: simd_float4x4.self))
+        if let jointMatrices = inputs.jointMatrices {
+            writeJointMatrices(into: jointMatrices.contents().assumingMemoryBound(to: simd_float4x4.self))
         }
 
         var uniforms = GLTFDeformationUniforms(vertexCount: UInt32(geometry.vertexCount),
@@ -204,10 +208,10 @@ final class GLTFDeformedMesh {
         encoder.setBuffer(source.restVertices, offset: 0, index: 0)
         encoder.setBuffer(source.skin?.joints ?? empty, offset: 0, index: 1)
         encoder.setBuffer(source.skin?.weights ?? empty, offset: 0, index: 2)
-        encoder.setBuffer(jointMatricesBuffer ?? empty, offset: 0, index: 3)
+        encoder.setBuffer(inputs.jointMatrices ?? empty, offset: 0, index: 3)
         encoder.setBuffer(source.blendShapeOffsets ?? empty, offset: 0, index: 4)
-        encoder.setBuffer(morphWeightsBuffer ?? empty, offset: 0, index: 5)
-        encoder.setBuffer(activeTargetsBuffer ?? empty, offset: 0, index: 6)
+        encoder.setBuffer(inputs.morphWeights ?? empty, offset: 0, index: 5)
+        encoder.setBuffer(inputs.activeTargets ?? empty, offset: 0, index: 6)
         encoder.setBytes(&uniforms, length: MemoryLayout<GLTFDeformationUniforms>.stride, index: 7)
         for slot in 0..<Self.maxOutputCount {
             encoder.setBuffer(outputs[safe: slot] ?? empty, offset: 0, index: 8 + slot)
@@ -218,6 +222,30 @@ final class GLTFDeformedMesh {
         let groups = (geometry.vertexCount + width - 1) / width
         encoder.dispatchThreadgroups(MTLSize(width: groups, height: 1, depth: 1),
                                      threadsPerThreadgroup: MTLSize(width: width, height: 1, depth: 1))
+    }
+
+    /// A set of inputs no submit is reading, from here on read by `commandBuffer`.
+    private func takeInputs(readBy commandBuffer: MTLCommandBuffer) -> Inputs {
+        let index = inputs.firstIndex(where: \.isFree) ?? {
+            inputs.append(makeInputs())
+            return inputs.count - 1
+        }()
+        inputs[index].reader = commandBuffer
+        return inputs[index]
+    }
+
+    private func makeInputs() -> Inputs {
+        let device = source.context.device
+        let targetCount = geometry.blendShapeTargetCount
+        func buffer(length: Int) -> MTLBuffer? {
+            device.makeBuffer(length: length, options: .storageModeShared)
+        }
+        return Inputs(
+            jointMatrices: source.skin.flatMap {
+                buffer(length: max($0.parentIndices.count, 1) * MemoryLayout<simd_float4x4>.stride)
+            },
+            morphWeights: geometry.hasBlendShapes ? buffer(length: targetCount * MemoryLayout<Float>.stride) : nil,
+            activeTargets: geometry.hasBlendShapes ? buffer(length: targetCount * MemoryLayout<UInt32>.stride) : nil)
     }
 
     /// Writes the matrices the kernel skins with, each joint's model-space pose times its
