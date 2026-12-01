@@ -1019,8 +1019,12 @@ final class GLTFSceneBuilder {
     func mtoonMaskTexture(shadingShift: Int?, outlineWidth: Int?, uvAnimationMask: Int?) throws -> TextureResource? {
         let textureIndices = [shadingShift, outlineWidth, uvAnimationMask]
         let imageIndices = try textureIndices.map { try $0.map(gltf.imageIndex(ofTextureAt:)) }
-        guard let textureIndex = textureIndices.compactMap({ $0 }).first else { return nil }
-        guard Set(imageIndices.compactMap { $0 }).count > 1 else {
+        guard let textureIndex = textureIndices.compactMap({ $0 }).first,
+              let imageIndex = imageIndices.compactMap({ $0 }).first else { return nil }
+        // RealityKit keeps a grayscale image in one channel, which would read zero from the
+        // green and blue the outline width and UV animation mask are read from.
+        let isGrayscale = try image(withImageIndex: imageIndex).colorSpace?.model == .monochrome
+        guard Set(imageIndices.compactMap { $0 }).count > 1 || isGrayscale else {
             return try texture(withTextureIndex: textureIndex, semantic: .raw)
         }
         if let cached = resources.mtoonMaskCache[imageIndices] { return cached }

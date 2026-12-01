@@ -92,15 +92,31 @@ struct MToonTextureSlotRenderingTests {
         #expect(masked - bare <= 1, "masked outline grew the silhouette by \(masked - bare)px")
     }
 
+    /// A grayscale outline width multiply texture is read from green like any
+    /// other, though RealityKit keeps a grayscale image in one channel.
+    @Test
+    func testGrayscaleOutlineWidthMultiplyTextureKeepsTheOutline() async throws {
+        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *), OffscreenRenderer.isAvailable,
+              TestSupport.isMToonRenderingAvailable else { return }
+
+        let bare = try await cubeWidth(outlineMask: nil)
+        let unmasked = try await cubeWidth(outlineMask: SIMD3(255, 255, 255), isGrayscale: true)
+
+        #expect(unmasked - bare > 4, "a white grayscale mask left no outline: \(unmasked)px vs \(bare)px")
+    }
+
     /// The drawn width across the middle row of a cube turned 45° so the
     /// inverted hull widens its silhouette, outlined through `outlineMask`, or
-    /// not outlined when it is nil.
+    /// not outlined when it is nil. `isGrayscale` stores the mask as a grayscale
+    /// PNG of its red channel.
     @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
-    private func cubeWidth(outlineMask: SIMD3<UInt8>?) async throws -> Int {
+    private func cubeWidth(outlineMask: SIMD3<UInt8>?, isGrayscale: Bool = false) async throws -> Int {
         let data = try GLTFSampleAsset.animatedMorphCube.rewritingJSON { json in
             var mtoon: JSONObject = ["specVersion": "1.0"]
             if let outlineMask {
-                let png = try OffscreenRenderer.makeTexturePNG(size: 4) { _, _ in outlineMask }
+                let png = isGrayscale
+                    ? try Self.grayscalePNG(size: 4, value: outlineMask.x)
+                    : try OffscreenRenderer.makeTexturePNG(size: 4) { _, _ in outlineMask }
                 json["images"] = .objects([["uri": .string("data:image/png;base64,\(png.base64EncodedString())")]])
                 json["textures"] = .objects([["source": 0]])
                 mtoon["outlineWidthMode"] = "worldCoordinates"
@@ -117,6 +133,20 @@ struct MToonTextureSlotRenderingTests {
         root.orientation = simd_quatf(angle: .pi / 4, axis: SIMD3<Float>(0, 1, 0))
         let image = try OffscreenRenderer.render(root, size: 256)
         return image[image.count / 2].count(where: { $0.max() > 8 })
+    }
+
+    private static func grayscalePNG(size: Int, value: UInt8) throws -> Data {
+        let provider = try #require(CGDataProvider(data: Data(repeating: value, count: size * size) as CFData))
+        let image = try #require(CGImage(
+            width: size, height: size, bitsPerComponent: 8, bitsPerPixel: 8, bytesPerRow: size,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        ))
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        return data as Data
     }
 
     /// The middle pixel of a quad filling the viewport.
