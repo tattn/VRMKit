@@ -58,6 +58,48 @@ struct LoadPhaseBenchmark {
                 """)
         }
     }
+
+    /// What a load leaving the render resources for later saves, and what building them then
+    /// costs. The footprint counts the GPU memory the textures and meshes take too.
+    @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
+    @Test func renderResourcesOnDemand() async throws {
+        let url = Self.modelURL
+        let vrm = try await Task.detached { try VRM(withURL: url) }.value
+        // Kept to the end, so no load's footprint gives back what one before it took.
+        var loaded: [VRMEntity] = []
+        for mode in [GLTFRenderResources.onDemand, .immediate, .onDemand, .immediate] {
+            let footprint = Self.physicalFootprint()
+            let started = ContinuousClock.now
+            let entity = try await VRMEntityLoader(vrm: vrm, renderResources: mode).loadEntity()
+            let load = ContinuousClock.now - started
+            loaded.append(entity)
+            let megabytes = Self.physicalFootprint().megabytes(since: footprint)
+            var line = "[LoadPhaseBenchmark] \(url.lastPathComponent) \(mode): load \(load.milliseconds) ms, \(megabytes) MB"
+            if mode == .onDemand {
+                let buildStarted = ContinuousClock.now
+                try await entity.buildRenderResources()
+                line += ", then build \((ContinuousClock.now - buildStarted).milliseconds) ms, \(Self.physicalFootprint().megabytes(since: footprint)) MB"
+            }
+            print(line)
+        }
+    }
+
+    private static func physicalFootprint() -> UInt64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? info.phys_footprint : 0
+    }
+}
+
+private extension UInt64 {
+    func megabytes(since start: UInt64) -> Int {
+        (Int(bitPattern: UInt(self)) - Int(bitPattern: UInt(start))) / 1_000_000
+    }
 }
 
 @available(iOS 16.0, macOS 13.0, *)

@@ -6,15 +6,14 @@ import VRMKitRuntime
 
 /// Loads a VRM model into a ``VRMEntity``.
 ///
-/// The generic glTF rendering is the same one ``GLTFEntityLoader`` runs, read as a VRM;
-/// this loader adds the VRM layers on top of the scene it builds:
+/// The glTF rendering is ``GLTFEntityLoader``'s; this loader adds the VRM layers on top:
 /// humanoid, expressions, first person, node constraints, spring bones and look-at.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 public final class VRMEntityLoader {
     public let vrm: VRM
     public var document: GLTFDocument { vrm.document }
-    /// The material shaders this loader consults, in order.
+    /// See ``GLTFEntityLoader/shaders``.
     public let shaders: [any GLTFMaterialShader]
 
     let resources: GLTFResourceCache
@@ -36,13 +35,17 @@ public final class VRMEntityLoader {
     /// See ``GLTFAsset/load(vrm:preparesFirstPerson:additions:)``.
     public let additions: VRMAssetAdditions?
 
+    /// See ``GLTFEntityLoader/renderResources``.
+    public let renderResources: GLTFRenderResources
+
     public init(vrm: VRM,
                 shaders: [any GLTFMaterialShader] = GLTFEntityLoader.defaultShaders,
                 maxTextureDimension: Int? = nil,
                 outputColorSpace: GLTFOutputColorSpace = .displayP3,
                 compensatesToneMapping: Bool = true,
                 preparesFirstPerson: Bool = true,
-                additions: VRMAssetAdditions? = nil) {
+                additions: VRMAssetAdditions? = nil,
+                renderResources: GLTFRenderResources = .immediate) {
         self.vrm = vrm
         self.shaders = shaders
         self.maxTextureDimension = maxTextureDimension
@@ -50,6 +53,7 @@ public final class VRMEntityLoader {
         self.compensatesToneMapping = compensatesToneMapping
         self.preparesFirstPerson = preparesFirstPerson
         self.additions = additions
+        self.renderResources = renderResources
         self.resources = GLTFResourceCache(document: vrm.document,
                                            shaders: shaders,
                                            profile: VRMAssetProfile(vrm: vrm, preparesFirstPerson: preparesFirstPerson,
@@ -61,8 +65,7 @@ public final class VRMEntityLoader {
     }
 
     /// Unlike a plain glTF, a VRM whose material this renderer cannot shade still renders,
-    /// with the default material in its place. What the document itself gets wrong still
-    /// fails the load: only the shading falls back.
+    /// with the default material in its place; only the shading falls back.
     private static func fallbackMaterial(for context: GLTFMaterialShaderContext,
                                          error: any Error) -> GLTFShadedMaterial? {
         GLTFResourceCache.gltfLogger.error("Failed to build the material \(context.materialIndex, privacy: .public); falling back to the default material: \(String(describing: error), privacy: .public)")
@@ -78,12 +81,14 @@ public final class VRMEntityLoader {
                             outputColorSpace: GLTFOutputColorSpace = .displayP3,
                             compensatesToneMapping: Bool = true,
                             preparesFirstPerson: Bool = true,
-                            additions: VRMAssetAdditions? = nil) throws {
+                            additions: VRMAssetAdditions? = nil,
+                            renderResources: GLTFRenderResources = .immediate) throws {
         self.init(vrm: try VRM(withURL: url), shaders: shaders, maxTextureDimension: maxTextureDimension,
                   outputColorSpace: outputColorSpace,
                   compensatesToneMapping: compensatesToneMapping,
                   preparesFirstPerson: preparesFirstPerson,
-                  additions: additions)
+                  additions: additions,
+                  renderResources: renderResources)
     }
 
     /// Loads a bundled VRM resource.
@@ -93,12 +98,14 @@ public final class VRMEntityLoader {
                             outputColorSpace: GLTFOutputColorSpace = .displayP3,
                             compensatesToneMapping: Bool = true,
                             preparesFirstPerson: Bool = true,
-                            additions: VRMAssetAdditions? = nil) throws {
+                            additions: VRMAssetAdditions? = nil,
+                            renderResources: GLTFRenderResources = .immediate) throws {
         self.init(vrm: try VRM(named: named), shaders: shaders, maxTextureDimension: maxTextureDimension,
                   outputColorSpace: outputColorSpace,
                   compensatesToneMapping: compensatesToneMapping,
                   preparesFirstPerson: preparesFirstPerson,
-                  additions: additions)
+                  additions: additions,
+                  renderResources: renderResources)
     }
 
     /// Loads a VRM from in-memory data, resolving external resources against `rootDirectory`.
@@ -109,12 +116,14 @@ public final class VRMEntityLoader {
                             outputColorSpace: GLTFOutputColorSpace = .displayP3,
                             compensatesToneMapping: Bool = true,
                             preparesFirstPerson: Bool = true,
-                            additions: VRMAssetAdditions? = nil) throws {
+                            additions: VRMAssetAdditions? = nil,
+                            renderResources: GLTFRenderResources = .immediate) throws {
         self.init(vrm: try VRM(data: data, rootDirectory: rootDirectory), shaders: shaders,
                   maxTextureDimension: maxTextureDimension, outputColorSpace: outputColorSpace,
                   compensatesToneMapping: compensatesToneMapping,
                   preparesFirstPerson: preparesFirstPerson,
-                  additions: additions)
+                  additions: additions,
+                  renderResources: renderResources)
     }
 
     /// The glTF and VRM extensions this loader implements, to satisfy `extensionsRequired`.
@@ -138,7 +147,7 @@ public final class VRMEntityLoader {
             if let name = vrm.name {
                 root.name = name
             }
-            let (builder, built) = try await resources.build(into: root)
+            let (builder, built) = try await resources.build(into: root, renderResources: renderResources, queue: queue)
             try root.setUpInstance(asset: try resources.asset(sceneIndex: index), built: built, builder: builder)
             // Skin bindings are registered mid-build, so the rest pose is only solvable
             // once the graph is complete.

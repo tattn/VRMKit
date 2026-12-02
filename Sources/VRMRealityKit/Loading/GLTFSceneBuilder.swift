@@ -8,29 +8,29 @@ import VRMKitRuntime
 
 /// Builds one scene of a glTF document into one RealityKit entity graph.
 ///
-/// A builder belongs to the one load that made it and is dropped with it, while what the
-/// document resolves to whichever load asks lives in ``GLTFResourceCache``.
+/// A builder lives for one load; what the document resolves to lives in ``GLTFResourceCache``.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 final class GLTFSceneBuilder {
     let resources: GLTFResourceCache
     /// Made by the loader, so a VRM load builds into a ``VRMEntity``.
     let root: GLTFEntity
+    /// Whether the build makes what RealityKit draws with, rather than noting each mesh in
+    /// ``deferredMeshes`` (``GLTFRenderResources/onDemand``).
+    let buildsRenderResources: Bool
     var sceneIndex: Int { root.sceneIndex }
     var document: GLTFDocument { resources.document }
     var gltf: GLTF { resources.gltf }
 
     var prepared = GLTFPreparedResources()
 
-    /// Where one load's time goes. The loader logs it: a slow load is one of these, and
-    /// which one decides what to fix.
+    /// Where one load's time goes, which the loader logs.
     struct Timings {
         /// The prepare pass: vertex decoding and its derived data, off the actor.
         var prepareGeometry: Duration = .zero
         /// The prepare pass: image decoding and the texture uploads, off the actor.
         var prepareTextures: Duration = .zero
-        /// The upload part of ``prepareTextures``: what RealityKit spends making the
-        /// texture resources once the images are decoded.
+        /// The part of ``prepareTextures`` RealityKit spends making texture resources.
         var textureUploads: Duration = .zero
         /// Deciding which MASK materials discard nothing, off the actor once both passes are done.
         var cutoutCoverage: Duration = .zero
@@ -66,10 +66,22 @@ final class GLTFSceneBuilder {
     private let renderQueueSortGroup = ModelSortGroup()
     private var cachedModelRenderQueueCount: Int?
 
-    init(resources: GLTFResourceCache, root: GLTFEntity) {
+    /// One mesh a node draws, which a build making no render resources leaves for later.
+    struct DeferredMesh {
+        let nodeIndex: Int
+        let meshIndex: Int
+        let skinIndex: Int?
+    }
+
+    /// The meshes the scene draws, in the order a build making them would make them.
+    private(set) var deferredMeshes: [DeferredMesh] = []
+
+    /// Reuses the root's node entities when its load already built them.
+    init(resources: GLTFResourceCache, root: GLTFEntity, buildsRenderResources: Bool = true) {
         self.resources = resources
         self.root = root
-        self.nodes = Array(repeating: nil, count: resources.gltf.nodes.count)
+        self.buildsRenderResources = buildsRenderResources
+        self.nodes = root.nodeEntities ?? Array(repeating: nil, count: resources.gltf.nodes.count)
     }
 
     struct BuiltScene {
@@ -106,6 +118,7 @@ final class GLTFSceneBuilder {
     }
 
     private func prepareTexturePass() async throws {
+        guard buildsRenderResources else { return }
         let started = ContinuousClock.now
         try await prepareTextures()
         let uploadsStarted = ContinuousClock.now
@@ -120,6 +133,40 @@ final class GLTFSceneBuilder {
             root.addChild(try self.node(withNodeIndex: node))
         }
         root.setNodeEntities(nodes)
+        return BuiltScene(meshes: sceneMeshes)
+    }
+
+    /// The prepare pass of ``build(_:)``: the vertex layouts and the textures, off the actor
+    /// the entity graph is built on.
+    func prepareRenderResources() async throws {
+        async let vertices: Void = prepareVertexPass()
+        async let textures: Void = prepareTexturePass()
+        _ = try await (vertices, textures)
+    }
+
+    private func prepareVertexPass() async throws {
+        let started = ContinuousClock.now
+        try await layOutVertices()
+        timings.prepareGeometry = ContinuousClock.now - started
+    }
+
+    /// Builds the meshes a load making no render resources deferred, under the node entities
+    /// it built, as a load making them would have.
+    func build(_ meshes: [DeferredMesh]) throws -> BuiltScene {
+        var built: [(node: Entity, mesh: Entity)] = []
+        for item in meshes {
+            guard let node = nodes[safe: item.nodeIndex] ?? nil else {
+                throw VRMError._dataInconsistent("node \(item.nodeIndex) draws a mesh but has no entity")
+            }
+            let meshEntity = try mesh(withMeshIndex: item.meshIndex, skinIndex: item.skinIndex, nodeIndex: item.nodeIndex)
+            root.registerMorphBindings(forNodeAt: item.nodeIndex, modelEntities: meshEntity.modelEntitiesInHierarchy)
+            built.append((node, meshEntity))
+        }
+        // Attached once every mesh is built, so a build that fails leaves the graph as it
+        // was. A load puts a node's mesh before its children.
+        for (node, meshEntity) in built {
+            node.children.insert(meshEntity, beforeIndex: 0)
+        }
         return BuiltScene(meshes: sceneMeshes)
     }
 
@@ -177,9 +224,13 @@ final class GLTFSceneBuilder {
         }
 
         if let meshIndex = gltfNode.mesh {
-            let meshEntity = try mesh(withMeshIndex: meshIndex, skinIndex: gltfNode.skin, nodeIndex: index)
-            entity.addChild(meshEntity)
-            root.registerMorphBindings(forNodeAt: index, modelEntities: meshEntity.modelEntitiesInHierarchy)
+            if buildsRenderResources {
+                let meshEntity = try mesh(withMeshIndex: meshIndex, skinIndex: gltfNode.skin, nodeIndex: index)
+                entity.addChild(meshEntity)
+                root.registerMorphBindings(forNodeAt: index, modelEntities: meshEntity.modelEntitiesInHierarchy)
+            } else {
+                try deferMesh(withMeshIndex: meshIndex, skinIndex: gltfNode.skin, nodeIndex: index)
+            }
         }
 
         for child in gltfNode.children ?? [] {
@@ -230,6 +281,19 @@ final class GLTFSceneBuilder {
         registerMaterialBindings(in: meshEntity)
         sceneMeshes[index, default: []].append(.init(nodeIndex: nodeIndex, entity: meshEntity))
         return meshEntity
+    }
+
+    /// Notes a mesh for ``build(_:)``, building the joints a load making the mesh binds it
+    /// to, so the scene has the same node entities either way: a joint the scene does not
+    /// reach is built for its skin alone.
+    private func deferMesh(withMeshIndex index: Int, skinIndex: Int?, nodeIndex: Int) throws {
+        deferredMeshes.append(DeferredMesh(nodeIndex: nodeIndex, meshIndex: index, skinIndex: skinIndex))
+        let key = try resources.reader().meshKey(forNodeAt: nodeIndex, meshIndex: index, skinIndex: skinIndex)
+        let mesh = try assetMesh(key, nodeIndex: nodeIndex).mesh
+        guard let skinIndex = mesh.skinIndex, mesh.geometry.isSkinned, !mesh.materialIndices.isEmpty else { return }
+        for joint in try loadCached(resources.reader().skins, at: skinIndex, of: "skin").joints {
+            _ = try node(withNodeIndex: joint)
+        }
     }
 
     /// The clone source for one mesh as one node draws it, which never joins a scene.
@@ -293,13 +357,10 @@ final class GLTFSceneBuilder {
             meshEntity.addChild(passEntity)
         }
 
-        // RealityKit orders blended parts back to front by their bounds, which flips
-        // parts an author stacked on purpose once the view tilts, such as an eye highlight
-        // a few millimetres over its iris or bangs blended over the face of another mesh.
-        // When the model's materials ask for different render queues, its blended parts
-        // draw from entities of their own, one per queue, in one sort group for the
-        // whole model that keeps the queue order. Parts of one queue are still ordered
-        // back to front within it.
+        // RealityKit sorts blended parts back to front by their bounds, which flips parts an
+        // author stacked on purpose, such as an eye highlight over its iris, once the view
+        // tilts. When the materials ask for several render queues, the parts draw from one
+        // entity per queue in a model-wide sort group that keeps the queue order.
         let renderQueues = Set(primitives.compactMap(\.shaded.renderQueue)).sorted()
         var groups: [(queue: Int?, slots: [Int])] = [(nil, Array(primitives.indices))]
         var sortGroup: ModelSortGroup?
@@ -331,13 +392,11 @@ final class GLTFSceneBuilder {
         resources.profile?.resolvedPrimitives(of: mesh) ?? mesh.primitives
     }
 
-    /// One slot of a mesh and the material it is shaded with.
     private struct SlotMaterial {
         let materialIndex: Int?
         let shaded: GLTFShadedMaterial
     }
 
-    /// How one model entity draws one slot of its mesh.
     private struct SlotDrawing {
         let slot: Int
         let material: Material
@@ -624,7 +683,6 @@ final class GLTFSceneBuilder {
         (try? shadedMaterial(withMaterialIndex: index))?.makeAnimatableState?()
     }
 
-    /// How many render queues the materials this builder's scene draws with ask for.
     private func modelRenderQueueCount() throws -> Int {
         if let cachedModelRenderQueueCount { return cachedModelRenderQueueCount }
         let queues = try drawnMaterialIndices().compactMap { try shadedMaterial(withMaterialIndex: $0).renderQueue }
@@ -633,7 +691,6 @@ final class GLTFSceneBuilder {
         return count
     }
 
-    /// The materials this builder's scene draws with.
     func drawnMaterialIndices() throws -> Set<Int> {
         var indices: Set<Int> = []
         for drawn in try drawnMeshes() {
@@ -1012,10 +1069,9 @@ final class GLTFSceneBuilder {
     }
 
     /// MToon's single-channel maps in one raw texture, each in the channel VRMC_materials_mtoon
-    /// reads it from: the shading shift in red, the outline width in green and the UV animation
-    /// mask in blue. Fewer CustomMaterial slots reach the shaders than MToon has textures, and
-    /// these three leave each other's channels unread, so one slot carries them all. A single
-    /// image, or one image shared by every map that is set, is used as it is. Nil when none is set.
+    /// reads it from: shading shift in red, outline width in green, UV animation mask in blue.
+    /// CustomMaterial has fewer texture slots than MToon has textures, so one slot carries all
+    /// three. One image shared by every set map is used as it is. Nil when none is set.
     func mtoonMaskTexture(shadingShift: Int?, outlineWidth: Int?, uvAnimationMask: Int?) throws -> TextureResource? {
         let textureIndices = [shadingShift, outlineWidth, uvAnimationMask]
         let imageIndices = try textureIndices.map { try $0.map(gltf.imageIndex(ofTextureAt:)) }

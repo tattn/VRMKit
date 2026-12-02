@@ -24,12 +24,16 @@ struct GLTFNodeComponent: Component {
 }
 
 /// Marks a model entity as an additional render pass of its glTF materials, such as
-/// MToon's inverted-hull outline, rather than the materials themselves. What each
-/// slot starts showing lives in the entity's ``GLTFMergedMeshComponent``.
+/// MToon's inverted-hull outline, rather than the materials themselves.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 public struct GLTFMaterialPassComponent: Component {
     public let name: String
 }
+
+/// Marks the root of a scene loaded without its render resources, so a `clone(recursive:)`
+/// copy of it answers ``GLTFEntity/hasRenderResources`` as its original did.
+@available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
+struct GLTFDeferredRenderResourcesComponent: Component {}
 
 /// The glTF skin a model entity is skinned by. It survives `clone(recursive:)`, so a
 /// mesh built once and cloned per node still binds its own joints.
@@ -38,17 +42,10 @@ struct GLTFSkinIndexComponent: Component {
     let skinIndex: Int
 }
 
-/// The root entity of a loaded glTF scene.
-///
-/// Besides the entity graph it keeps what the animation runtime binds against: the
-/// document, the node index to `Entity` mapping, the skin and morph bindings, and
-/// the render state of each glTF material.
+/// The root entity of a loaded glTF scene, holding the bindings the animation runtime drives.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 public class GLTFEntity: Entity {
-    /// The glTF document this entity was loaded from.
-    ///
-    /// - Precondition: the entity came from a ``GLTFEntityLoader``, not from
-    ///   ``init()``.
+    /// - Precondition: The entity came from a ``GLTFEntityLoader``, not from ``init()``.
     public var document: GLTFDocument {
         guard let document = components[GLTFComponent.self]?.document else {
             preconditionFailure("This GLTFEntity carries no document. Load it with GLTFEntityLoader.")
@@ -60,7 +57,6 @@ public class GLTFEntity: Entity {
         document.gltf
     }
 
-    /// Index into `gltf.scenes` this entity graph was built from.
     var sceneIndex: Int {
         guard let index = components[GLTFComponent.self]?.sceneIndex else {
             preconditionFailure("This GLTFEntity carries no document. Load it with GLTFEntityLoader.")
@@ -68,18 +64,17 @@ public class GLTFEntity: Entity {
         return index
     }
 
-    /// See ``GLTFEntityLoader/outputColorSpace``.
     var outputColorSpace: GLTFOutputColorSpace {
         components[GLTFComponent.self]?.outputColorSpace ?? .displayP3
     }
 
-    /// glTF node index → the entity built for it, for this scene.
-    private var nodeEntities: [Entity?]?
+    /// Indexed by glTF node; nil for a node outside this scene.
+    private(set) var nodeEntities: [Entity?]?
 
-    /// Every node transform of the model, which the runtimes pose and skinning reads (see
-    /// ``GLTFPose``). Nil on a `clone(recursive:)` copy, which has no runtime.
+    /// Every node transform of the model, which the runtimes pose and skinning reads. Nil on
+    /// a `clone(recursive:)` copy.
     ///
-    /// Write a node here rather than to its entity: the entity is a copy of it, kept as
+    /// Write a node here rather than to its entity, which is only a copy kept as
     /// ``nodeEntitySynchronization`` says.
     public private(set) var pose: GLTFPose?
 
@@ -89,22 +84,17 @@ public class GLTFEntity: Entity {
     public var nodeEntitySynchronization: GLTFNodeEntitySynchronization = .all {
         didSet {
             guard nodeEntitySynchronization != oldValue else { return }
-            synchronizedNodes = nil
-            pose?.handedBackNodes = nil
-            synchronizeNodeEntities()
+            resynchronizeNodeEntities()
         }
     }
 
     /// Per node, whether its entity is kept a copy of the pose; nil until first asked.
     private var synchronizedNodes: [Bool]?
 
-    /// Whether this entity carries the bindings the animation runtime drives. A
-    /// `clone(recursive:)` copy carries none, since they would point at the original's
-    /// entities: load the scene again to get one.
+    /// False on a `clone(recursive:)` copy, since the bindings would point at the original's entities.
     var hasRuntimeBindings: Bool { nodeEntities != nil }
 
-    /// The entity built for the glTF node at `index`, or nil when the index is out of
-    /// range or the node is not part of this scene.
+    /// The entity built for the glTF node at `index`, or nil when out of range or outside this scene.
     public func entity(forNodeAt index: Int) -> Entity? {
         guard let nodeEntities, nodeEntities.indices.contains(index) else { return nil }
         return nodeEntities[index]
@@ -125,22 +115,19 @@ public class GLTFEntity: Entity {
         /// Each joint's parent in the skeleton, read off the skeleton once: the solve reads
         /// a row per joint per frame, and the skeleton hands its joints out by copy.
         let parentIndices: [Int?]
-        /// The mesh the solved pose is written to.
         let deformedMesh: GLTFDeformedMesh?
     }
 
-    /// Every mesh this entity's own document deforms, whose pending skinning and
-    /// morphing ``flushDeformation()`` submits.
+    /// Every mesh this entity's own document deforms, not those of nested glTF entities.
     private(set) var deformedMeshes: [GLTFDeformedMesh] = []
 
     func registerDeformedMesh(_ mesh: GLTFDeformedMesh) {
         deformedMeshes.append(mesh)
     }
 
-    /// Holds off skinning and morphing the meshes, for an app drawing the model elsewhere from a
-    /// reader of ``instance`` while this entity stays in the scene: the pose and weights move on,
-    /// but no skeleton is solved and no vertex is written. `false` deforms what moved meanwhile
-    /// on the next update, and ``snapshot()`` deforms before it copies either way.
+    /// Stops skinning and morphing while the pose and weights move on, for an app drawing the
+    /// model itself from ``instance`` while this entity stays in the scene. `false` deforms what
+    /// moved meanwhile on the next update; ``snapshot()`` deforms either way.
     public var isDeformationSuspended = false
 
     private(set) var skinBindings: [SkinBinding] = []
@@ -172,7 +159,6 @@ public class GLTFEntity: Entity {
     private var changedSkinSolves: [Bool] = []
     /// Node → every (solve, row) it poses.
     private var skinRowsByNode: [[(solve: Int, row: Int)]] = []
-    /// Whether ``skinSolves`` has to be built.
     private var needsSkinSolveSetUp = true
     /// Whether a mesh entity may have moved within the model, which re-reads where each
     /// solve's meshes stand and rebuilds the solves only if one did.
@@ -188,8 +174,6 @@ public class GLTFEntity: Entity {
     /// glTF node index → the blend shapes a `weights` channel writes to.
     private(set) var morphBindings: [Int: MorphBinding] = [:]
 
-    /// One place a glTF material is rendered: which slot of which entity's
-    /// materials array holds it.
     struct MaterialBinding {
         let modelEntity: ModelEntity
         let slot: Int
@@ -208,12 +192,11 @@ public class GLTFEntity: Entity {
 
     // MARK: - Instance
 
-    /// What moves the model, posing ``pose``. Nil on a `clone(recursive:)` copy, which only
-    /// renders.
+    /// What moves the model by posing ``pose``; nil on a `clone(recursive:)` copy.
     ///
-    /// The entity shows whatever changes in it, at once for a change made between frames, such as
-    /// an expression set. An app drawing the model itself reads the vertex data from its asset,
-    /// and what moves through a reader of its own (``GLTFInstance/makeOutputReader(solvesSkins:)``).
+    /// The entity shows its changes at once, even those made between frames. An app drawing the
+    /// model itself reads the vertex data from its asset and the motion through
+    /// ``GLTFInstance/makeOutputReader(solvesSkins:)``.
     public var instance: GLTFInstance? { ownInstance }
     private var ownInstance: GLTFInstance?
     /// The entity skins from ``pose`` itself, so its reader solves no skin.
@@ -227,7 +210,6 @@ public class GLTFEntity: Entity {
         adoptInstance(GLTFInstance(asset: asset, pose: pose))
     }
 
-    /// Has `instance`, which poses ``pose``, move the model, and draws where it stands.
     func adoptInstance(_ instance: GLTFInstance) {
         // Weak, since an app may keep the instance past this entity.
         let player = instance.animationPlayer
@@ -244,18 +226,19 @@ public class GLTFEntity: Entity {
             MainActor.assumeIsolated { self?.presentInstanceChanges() }
         }
         ownInstance = instance
+        // Without render resources there is nothing to draw what the instance changes onto,
+        // and the build takes everything from a reader of its own.
+        guard deferredRenderResources == nil else { return }
         outputReader = instance.makeOutputReader(solvesSkins: false)
         presentInstanceChanges()
     }
 
-    /// Draws what the instance changed since this entity last drew it. The meshes are deformed
-    /// at the next update, or by ``updateSkinPose()``.
+    /// The meshes are deformed at the next update, or by ``updateSkinPose()``, not here.
     func presentInstanceChanges() {
         guard let output = outputReader?.takeChanges() else { return }
         apply(output)
     }
 
-    /// Writes what an output moved onto the entities drawing it.
     func apply(_ output: GLTFFrameOutput) {
         for (nodeIndex, weights) in output.morphWeights {
             for modelEntity in morphBindings[nodeIndex]?.modelEntities ?? [] {
@@ -264,10 +247,10 @@ public class GLTFEntity: Entity {
         }
     }
 
-    /// Registers the components this entity relies on, exactly once per process.
     @MainActor private static let registerRealityKitTypes: Void = {
         GLTFComponent.registerComponent()
         GLTFNodeComponent.registerComponent()
+        GLTFDeferredRenderResourcesComponent.registerComponent()
         GLTFMaterialSlotsComponent.registerComponent()
         GLTFMergedMeshComponent.registerComponent()
         GLTFDeformedMeshComponent.registerComponent()
@@ -342,8 +325,13 @@ public class GLTFEntity: Entity {
         return synchronizedNodes?[safe: index] ?? false
     }
 
-    /// Copies the pose into every node entity ``nodeEntitySynchronization`` keeps, or into all
-    /// of them, for when the kept set grows or a copy of the graph is taken.
+    private func resynchronizeNodeEntities() {
+        synchronizedNodes = nil
+        pose?.handedBackNodes = nil
+        synchronizeNodeEntities()
+    }
+
+    /// `includingUnsynchronized` copies into every node entity, for a copy of the graph.
     private func synchronizeNodeEntities(includingUnsynchronized: Bool = false) {
         guard let pose, let nodeEntities else { return }
         for (index, entity) in nodeEntities.enumerated() {
@@ -381,28 +369,123 @@ public class GLTFEntity: Entity {
         materialStates[materialIndex]?.bindings.append(MaterialBinding(modelEntity: modelEntity, slot: slot))
     }
 
-    /// A copy of the model as it stands, which keeps that pose, skin and material values while
-    /// this entity moves on, and is ready to render once returned.
+    // MARK: - Render resources
+
+    private var deferredRenderResources: GLTFDeferredRenderResources?
+
+    /// Whether this entity holds its textures, materials and meshes. False from a loader of
+    /// ``GLTFRenderResources/onDemand`` until ``buildRenderResources()``, and on a
+    /// `clone(recursive:)` copy taken meanwhile. A nested glTF entity answers for itself.
+    public var hasRenderResources: Bool {
+        !components.has(GLTFDeferredRenderResourcesComponent.self)
+    }
+
+    /// Called by a load of ``GLTFRenderResources/onDemand``, before the instance is set up.
+    func deferRenderResources(_ deferred: GLTFDeferredRenderResources) {
+        deferredRenderResources = deferred
+        components.set(GLTFDeferredRenderResourcesComponent())
+    }
+
+    /// Builds what a ``GLTFRenderResources/immediate`` load would have, then applies the
+    /// instance and the passes and hidden materials set meanwhile. Does nothing once built.
     ///
-    /// A plain `clone(recursive:)` shares this entity's material values and meshes, so it is
-    /// lit, colored and posed as this entity is, and the material setters do nothing on it.
-    /// A snapshot holds its own, and its material setters change it alone. Like any clone it
-    /// has no runtime: for a second model that animates, load it again, from the same loader
-    /// to share the textures and meshes.
+    /// Builds run one at a time with the loader's loads, sharing their textures and meshes.
+    /// Every caller awaits the same build, which cancelling a caller does not cancel. A failed
+    /// build leaves the entity as it was. A nested glTF entity builds its own.
+    ///
+    /// - Throws: When the build fails as a load would, or on a `clone(recursive:)` copy taken
+    ///   before its original built them.
+    public func buildRenderResources() async throws {
+        guard let deferred = deferredRenderResources else {
+            guard hasRenderResources else {
+                throw VRMError._notSupported(
+                    "this entity is a copy of a glTF scene loaded without its render resources; build them on the original or load the scene again"
+                )
+            }
+            return
+        }
+        let build = deferred.build ?? Task {
+            try await deferred.queue.run { try await completeRenderResources(deferred) }
+        }
+        deferred.build = build
+        try await build.value
+    }
+
+    private func completeRenderResources(_ deferred: GLTFDeferredRenderResources) async throws {
+        let built: GLTFSceneBuilder.BuiltScene
+        do {
+            built = try await deferred.resources.buildRenderResources(of: self, meshes: deferred.meshes)
+        } catch {
+            discardRenderBindings()
+            deferred.build = nil
+            throw error
+        }
+        deferredRenderResources = nil
+        components.remove(GLTFDeferredRenderResourcesComponent.self)
+        didBuildRenderResources(built)
+        if let ownInstance {
+            outputReader = ownInstance.makeOutputReader(solvesSkins: false)
+            presentInstanceChanges()
+        }
+        applySettings(of: deferred)
+        // The nodes the meshes hang under are kept from now on, and are read into the pose
+        // just below, so they first have to hold it.
+        if nodeEntitySynchronization != .all {
+            resynchronizeNodeEntities()
+        }
+        invalidateSkinPose()
+        flushDeformation()
+    }
+
+    /// Called once the render resources are built, before the instance is drawn onto them,
+    /// for a subclass drawing more of it.
+    func didBuildRenderResources(_ built: GLTFSceneBuilder.BuiltScene) {}
+
+    /// Forgets what a failed build registered, none of which it attached.
+    private func discardRenderBindings() {
+        deformedMeshes = []
+        skinBindings = []
+        morphBindings = [:]
+        materialStates = [:]
+        needsSkinSolveSetUp = true
+    }
+
+    /// A pass set for every slot was also recorded on the nested glTF entities, so it is
+    /// applied to this entity's own model entities alone.
+    private func applySettings(of deferred: GLTFDeferredRenderResources) {
+        for (name, pass) in deferred.passes {
+            if let isEnabled = pass.isEnabled {
+                forEachPass(named: name, of: ownModelEntities) { $0.setMergedVisibility(isEnabled) }
+            }
+            for (materialIndex, isEnabled) in pass.materials {
+                setPassEnabled(isEnabled, named: name, forMaterials: [materialIndex])
+            }
+        }
+        for (materialIndex, isHidden) in deferred.hiddenMaterials {
+            setMaterialsHidden(isHidden, forMaterials: [materialIndex])
+        }
+    }
+
+    /// A copy of the model as it stands, ready to render, which keeps that pose, skin and
+    /// material values while this entity moves on.
+    ///
+    /// Unlike `clone(recursive:)`, which shares this entity's meshes and material values, it
+    /// holds its own, so its material setters change it alone. Like any clone it has no
+    /// runtime: to animate a second model, load it again from the same loader.
+    ///
+    /// Without ``hasRenderResources`` the copy has nothing to draw and cannot build any.
     public func snapshot() -> Self {
-        // The copy carries the meshes as they are skinned now, and its node entities the
-        // pose, so what hangs under them is copied where the pose puts it. It draws with
-        // RealityKit, so the vertices are written for it even while deformation is suspended.
+        // The node entities take the pose so what hangs under them is copied in place, and the
+        // copy draws with RealityKit, so its vertices are written even while deformation is suspended.
         for entity in gltfEntitiesInHierarchy {
             entity.flushDeformation(evenIfSuspended: true)
         }
         synchronizeNodeEntities(includingUnsynchronized: true)
         let copy = clone(recursive: true)
         copy.freezeDeformedMeshes()
-        // A glTF entity attached under this one, such as an accessory, is a document of its own,
-        // whose material indices mean nothing in this entity's states; each takes its
-        // parameters from its own original. A clone keeps the children in order, so the
-        // two hierarchies pair up entity by entity.
+        // A nested glTF entity's material indices mean nothing in this entity's states, so each
+        // takes its parameters from its own original. A clone keeps the children in order, so
+        // the two hierarchies pair up entity by entity.
         for (original, cloned) in zip(gltfEntitiesInHierarchy, copy.gltfEntitiesInHierarchy) {
             cloned.adoptMaterialParameters(of: original)
             // Its rows are written on the GPU, which a render taken straight away must not outrun.
@@ -455,9 +538,9 @@ public class GLTFEntity: Entity {
         descendants(of: ModelEntity.self) { $0 is GLTFEntity }
     }
 
-    /// The glTF material indices any model entity under `root` renders with, additional
-    /// render passes included, for scoping the runtime material APIs to part of a model.
-    /// A model entity draws a whole glTF mesh, so the finest scope is the mesh.
+    /// The glTF material indices drawn under `root`, passes included, for scoping the material
+    /// APIs to part of a model. The finest scope is a whole glTF mesh. Empty without
+    /// ``hasRenderResources``.
     public func materialIndices(under root: Entity) -> Set<Int> {
         var indices: Set<Int> = []
         for modelEntity in root.modelEntitiesInHierarchy {
@@ -471,16 +554,22 @@ public class GLTFEntity: Entity {
         return indices
     }
 
-    /// Shows or hides the material slots drawing the additional render pass called `name`,
-    /// such as MToon's outline: all of them, or those of `materials`, which
-    /// ``materialIndices(under:)`` can scope. A hidden pass keeps its place in the skinning and morph
-    /// solvers. Without `materials` it reads the entity graph, so a `clone(recursive:)` copy
-    /// works too.
+    /// Shows or hides the slots drawing the additional render pass `name`, such as MToon's
+    /// outline, for every material or only `materials` (see ``materialIndices(under:)``). A
+    /// hidden pass stays in the skinning and morph solvers. Without `materials` it reads the
+    /// entity graph, so it works on a `clone(recursive:)` copy too.
+    ///
+    /// Set before ``buildRenderResources()``, it applies to what the build makes; without
+    /// `materials`, also to nested glTF entities yet to build their own.
     public func setPassEnabled(_ isEnabled: Bool, named name: String, forMaterials materials: Set<Int>? = nil) {
         guard let materials else {
+            for entity in gltfEntitiesInHierarchy {
+                entity.deferredRenderResources?.setPassEnabled(isEnabled, named: name, forMaterials: nil)
+            }
             forEachPass(named: name) { $0.setMergedVisibility(isEnabled) }
             return
         }
+        deferredRenderResources?.setPassEnabled(isEnabled, named: name, forMaterials: materials)
         for materialIndex in materials {
             forEachPassSlot(named: name, ofMaterial: materialIndex) { passEntity, slot in
                 passEntity.setMergedSlotVisibility(isEnabled, slots: [slot])
@@ -490,11 +579,12 @@ public class GLTFEntity: Entity {
 
     // MARK: - Hidden materials
 
-    /// Stops RealityKit drawing `materials`, additional render passes included, whatever
-    /// ``setPassEnabled(_:named:forMaterials:)`` says, for a material the app shows some other
-    /// way, such as into an image of its own. `false` draws them again. A `clone(recursive:)`
-    /// copy keeps them hidden.
+    /// Stops RealityKit drawing `materials`, passes included, whatever
+    /// ``setPassEnabled(_:named:forMaterials:)`` says, for a material the app draws some other
+    /// way. A `clone(recursive:)` copy keeps them hidden. Set before ``buildRenderResources()``,
+    /// it applies to what the build makes.
     public func setMaterialsHidden(_ isHidden: Bool, forMaterials materials: Set<Int>) {
+        deferredRenderResources?.setMaterialsHidden(isHidden, forMaterials: materials)
         for materialIndex in materials {
             for binding in materialStates[materialIndex]?.bindings ?? [] {
                 binding.modelEntity.setMergedSlotsHidden(isHidden, slots: [binding.slot])
@@ -503,7 +593,11 @@ public class GLTFEntity: Entity {
     }
 
     private func forEachPass(named name: String, _ body: (ModelEntity) -> Void) {
-        for passEntity in modelEntitiesInHierarchy
+        forEachPass(named: name, of: modelEntitiesInHierarchy, body)
+    }
+
+    private func forEachPass(named name: String, of modelEntities: [ModelEntity], _ body: (ModelEntity) -> Void) {
+        for passEntity in modelEntities
         where passEntity.components[GLTFMaterialPassComponent.self]?.name == name {
             body(passEntity)
         }
@@ -523,10 +617,9 @@ public class GLTFEntity: Entity {
     // Shader parameters describe a material, not an entity, so they are stored once per
     // material index and pushed to every entity rendering with it.
 
-    /// Sets one color of the material at `materialIndex` in `gltf.materials` wherever
-    /// this entity draws it, as a VRM expression's material color bind does, and
-    /// pushes it to the GPU at once. It lets a plain glTF be recolored at runtime, such as
-    /// a prop whose light color the user picks.
+    /// Sets one color of the material at `materialIndex` wherever this entity draws it, as a
+    /// VRM expression's material color bind does, and pushes it to the GPU at once. Does
+    /// nothing without ``hasRenderResources``.
     public func setMaterialColor(_ color: SIMD4<Float>,
                                  for type: VRM1.Expressions.Expression.MaterialColorBind.MaterialColorType,
                                  ofMaterial materialIndex: Int) {
@@ -545,10 +638,9 @@ public class GLTFEntity: Entity {
                            toMaterial: { $0.settingColor(vrmColor, for: type) })
     }
 
-    /// Writes a value through the material's runtime state when `toState` reports the state
-    /// claims it, marking it for flush, and onto the RealityKit materials drawing it otherwise.
-    /// A shader owning the value applies it from its own parameters, so writing both would
-    /// apply it twice.
+    /// Writes through the runtime state when `toState` claims the value, else onto the
+    /// RealityKit materials: a shader owning the value applies it itself, so writing both
+    /// would apply it twice.
     func applyMaterialValue(ofMaterial materialIndex: Int,
                             toState: (any VRMAnimatableMaterialState) -> Bool,
                             toMaterial: (any Material) -> any Material) {
@@ -559,17 +651,18 @@ public class GLTFEntity: Entity {
         }
     }
 
-    /// The runtime state of the material at `materialIndex`, if its shader made a `State`.
+    /// The runtime state of the material at `materialIndex`, if its shader made a `State`. Nil
+    /// without ``hasRenderResources``.
     public func materialState<State: VRMAnimatableMaterialState>(_ type: State.Type,
                                                                  ofMaterial materialIndex: Int) -> State? {
         materialStates[materialIndex]?.animatable as? State
     }
 
-    /// Edits the runtime state of every material whose shader made a `State`, then pushes
-    /// the changed ones to the GPU once per material. `mutate` returns whether it changed
-    /// anything; `materials` narrows which materials are edited.
+    /// Edits the runtime state of every material whose shader made a `State`, then pushes the
+    /// changed ones to the GPU. `mutate` returns whether it changed anything.
     ///
-    /// Returns false when no material matched, or while a state that failed to flush stays dirty.
+    /// Returns false when no material matched, as without ``hasRenderResources``, or while a
+    /// state that failed to flush stays dirty.
     @discardableResult
     public func updateMaterialStates<State: VRMAnimatableMaterialState>(
         _ type: State.Type,
@@ -589,15 +682,14 @@ public class GLTFEntity: Entity {
     }
 
     /// Blocks until every material state's writes reach the GPU, for a one-off render
-    /// on a `RealityRenderer`.
+    /// on a `RealityRenderer`. Returns at once without ``hasRenderResources``.
     public func waitForMaterialStateWrites() {
         for state in materialStates.values {
             state.animatable?.waitForWrites()
         }
     }
 
-    /// Pushes each dirty material's pending parameter writes to the GPU once per material,
-    /// and reports whether every one of them landed.
+    /// Returns whether every dirty material's writes landed.
     @discardableResult
     func flushDirtyMaterialStates() -> Bool {
         MToonParameterTexture.batchWrites { flushDirtyMaterialStatesNow() }
@@ -621,8 +713,7 @@ public class GLTFEntity: Entity {
         return didFlushAll
     }
 
-    /// Rewrites the material everywhere it is drawn, touching only its own slots of
-    /// each entity's materials array.
+    /// Touches only the material's own slots of each entity's materials array.
     func mapMaterials(ofMaterial materialIndex: Int,
                       _ transform: (any Material) -> any Material) {
         guard let bindings = materialStates[materialIndex]?.bindings else { return }
@@ -638,10 +729,9 @@ public class GLTFEntity: Entity {
     /// knows better overrides this.
     public var frontDirection: SIMD3<Float> { SIMD3(0, 0, 1) }
 
-    /// Takes the transforms of node entities posed from outside the runtime into ``pose``,
-    /// which the runtimes and skinning read from then on. Writing ``pose`` directly needs no
-    /// call. Only the node entities ``nodeEntitySynchronization`` keeps are read: the others
-    /// do not hold the pose.
+    /// Reads the transforms of node entities posed from outside the runtime into ``pose``.
+    /// Writing ``pose`` directly needs no call. Only the node entities
+    /// ``nodeEntitySynchronization`` keeps are read, since the others do not hold the pose.
     public func invalidateSkinPose() {
         adoptNodeEntityTransforms()
         hasAdoptedNodeEntities = true
@@ -649,9 +739,9 @@ public class GLTFEntity: Entity {
         needsSkinAnchorCheck = true
     }
 
-    /// While every node entity is kept a copy of the pose, code may still pose one without
-    /// saying so, as it could before the pose existed, so each update starts by reading
-    /// them back. A narrower ``nodeEntitySynchronization`` asks the caller to write ``pose``.
+    /// While every node entity mirrors the pose, code may pose one directly without saying so,
+    /// so each update starts by reading them back. A narrower ``nodeEntitySynchronization``
+    /// expects the caller to write ``pose``.
     func adoptNodeEntitiesPosedFromOutside() {
         defer { hasAdoptedNodeEntities = false }
         guard nodeEntitySynchronization == .all, !hasAdoptedNodeEntities else { return }
@@ -679,31 +769,26 @@ public class GLTFEntity: Entity {
         }
     }
 
-    /// Solves the skinned meshes against the joints as they stand, where they have moved since
-    /// the last solve, and submits their deformation with the morph weights ``instance`` holds.
+    /// Solves the skinned meshes where joints moved since the last solve and submits their
+    /// deformation with the morph weights ``instance`` holds.
     ///
-    /// The update loop does this once a frame, so this is for a caller reading or copying
-    /// the model between updates: a `clone(recursive: true)` taken while a joint has moved
-    /// carries the mesh as the last solve left it, which is a pose the joints no longer
-    /// describe. ``snapshot()`` does it for you.
+    /// The update loop does this every frame; call it to read or `clone(recursive: true)` the
+    /// model between updates, which otherwise carries the mesh of the last solve.
+    /// ``snapshot()`` already does it.
     public func updateSkinPose() {
         flushDeformation()
     }
 
     private static let signposter = OSSignposter(subsystem: "com.github.tattn.VRMKit", category: "Deformation")
 
-    /// Solves the skeletons whose joints moved, then submits the skinning and morphing
-    /// of every mesh whose pose or weights moved since the last submit, in one command
-    /// buffer. Nothing is submitted for a held pose.
+    /// Submits the skinning and morphing of every mesh whose pose or weights moved, in one
+    /// command buffer; a held pose submits nothing.
     ///
-    /// The entities drawing one glTF mesh, its render passes and render-queue groups,
-    /// hold the same pose and weights, so the first of them deforms the vertices once
-    /// into the vertex buffers of them all. Every dispatch shares one compute encoder:
-    /// an encoder costs the GPU more than a dispatch does.
-    ///
-    /// While ``isDeformationSuspended`` nothing is solved or submitted, unless `evenIfSuspended`.
+    /// The entities drawing one glTF mesh (its passes and render-queue groups) share pose and
+    /// weights, so the first deforms once into all their vertex buffers. Every dispatch shares
+    /// one compute encoder, since an encoder costs the GPU more than a dispatch does.
     func flushDeformation(evenIfSuspended: Bool = false) {
-        guard !isDeformationSuspended || evenIfSuspended else { return }
+        guard !isDeformationSuspended || evenIfSuspended, deferredRenderResources == nil else { return }
         flushSkinPoseIfNeeded()
         guard let pending = deformedMeshes.first(where: \.isDeformationPending) else { return }
         let context = pending.source.context
@@ -901,11 +986,10 @@ extension GLTFNodeTransform {
 
 /// Which node entities of a ``GLTFEntity`` stay a copy of its ``GLTFEntity/pose``.
 public enum GLTFNodeEntitySynchronization: Equatable, Sendable {
-    /// Every node entity.
     case all
-    /// These nodes, by index in the pose, such as the bones something is attached to, the
-    /// nodes the model's own meshes hang under, and every node above them. The other node
-    /// entities keep the transform they had.
+    /// These nodes by pose index, such as the bones something is attached to, plus the nodes
+    /// the model's meshes hang under and every node above them. The others keep their last
+    /// transform.
     case nodes(Set<Int>)
 }
 

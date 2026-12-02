@@ -16,9 +16,9 @@ public enum VRMUpdateStage: Sendable {
     case beforeSkinning
 }
 
-/// One VRM model built from an asset, moving on its own: on top of a glTF instance, its
-/// expressions, node constraints, gaze, spring bones and first-person view. It holds no
-/// renderer type and is bound to no actor.
+/// One VRM model built from an asset: a glTF instance plus its expressions, node
+/// constraints, gaze, spring bones and first-person view. It holds no renderer type and
+/// is bound to no actor.
 public final class VRMInstance: GLTFInstance {
     public let vrm: VRM
 
@@ -125,7 +125,7 @@ public final class VRMInstance: GLTFInstance {
     }
 
     /// The colors and UV transforms the asset's materials are read with.
-    private static func materialBase(of asset: GLTFAsset) -> MaterialBase {
+    package static func materialBase(of asset: GLTFAsset) -> MaterialBase {
         MaterialBase(
             color: { index, type in
                 guard let material = asset.materials[safe: index] else { return nil }
@@ -304,7 +304,6 @@ public final class VRMInstance: GLTFInstance {
 
     // MARK: - Spring bones
 
-    /// How the spring bones swing: the wind pushing them, if any.
     public var springBoneConfiguration: SpringBoneConfiguration {
         get { springBones.configuration }
         set { springBones.configuration = newValue }
@@ -331,9 +330,9 @@ public final class VRMInstance: GLTFInstance {
         return springBones.restRotation(ofJoint: pose.nodes[node])
     }
 
-    /// Moves where the spring-bone joint on `node` rests to the local `rotation`, where the model
-    /// states it: the joint and what swings below it turn along at once, and swing around the new rest. A rotation set on
-    /// the node itself is overwritten by the spring.
+    /// Moves where the spring-bone joint on `node` rests to the local `rotation`: the joint and
+    /// what swings below it turn along at once. A rotation set on the node itself is
+    /// overwritten by the spring.
     public func setSpringBoneRestRotation(_ rotation: simd_quatf, ofJoint node: Int) throws {
         guard pose.nodes.indices.contains(node), springBones.restRotation(ofJoint: pose.nodes[node]) != nil else {
             throw VRMError._invalidArgument("the node is not a joint any spring swings")
@@ -341,8 +340,8 @@ public final class VRMInstance: GLTFInstance {
         springBones.setRestRotation(rotation, ofJoint: pose.nodes[node])
     }
 
-    /// Turns the spring bones at and below `node` by `turn`, in its parent's space, around `node`: for
-    /// a node posed on purpose that spring bones hang off, so that its turn swings none of them.
+    /// Turns the spring bones at and below `node` by `turn`, in its parent's space, around
+    /// `node`, so a turn of a node posed on purpose swings none of them.
     public func turnSpringBones(under node: Int, by turn: simd_quatf) {
         guard pose.nodes.indices.contains(node) else { return }
         springBones.turnTails(under: pose.nodes[node], by: turn)

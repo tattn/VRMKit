@@ -11,10 +11,8 @@ extension GLTFSceneBuilder {
     /// cutoff at every texel its triangles sample, so the cutout draw would discard
     /// nothing and only lose the GPU's rejection of hidden fragments.
     ///
-    /// Decided once per document and kept with the resources, since it reads the geometry
-    /// against the image. The prepare pass decides every drawn MASK material off the
-    /// actor; a material asked for before that is decided on the spot. False for a
-    /// material that is not MASK or that cannot be told.
+    /// Decided once per document, off the actor by the prepare pass, or on the spot when asked
+    /// before it. False for a material that is not MASK or that cannot be told.
     func drawsCutoutOpaque(materialIndex index: Int) -> Bool {
         if let decided = resources.cutoutsDrawnOpaque[index] { return decided }
         var decided = false
@@ -38,16 +36,17 @@ extension GLTFSceneBuilder {
             }
         }
         guard !work.isEmpty else { return }
-        var images: [Int: CGImage] = [:]
-        for imageIndex in Set(work.compactMap(\.imageIndex)) {
-            images[imageIndex] = try image(withImageIndex: imageIndex)
-        }
+        let document = self.document
+        let maxTextureDimension = resources.maxTextureDimension
         let planes = try await withThrowingTaskGroup(of: (Int, GLTFCutoutCoverage.AlphaPlane?).self) { group in
-            for (imageIndex, image) in images {
-                let read = ImageRead(image: image)
+            for imageIndex in Set(work.compactMap(\.imageIndex)) {
+                // A build making no textures has decoded none, so the image is decoded here,
+                // as the texture pass would have, and dropped once read.
+                let read = ImageRead(image: prepared.images[imageIndex])
                 group.addTask {
                     try Task.checkCancellation()
-                    return (imageIndex, GLTFCutoutCoverage.AlphaPlane(read.image))
+                    let image = try read.image ?? Self.clamped(document.image(at: imageIndex), to: maxTextureDimension)
+                    return (imageIndex, GLTFCutoutCoverage.AlphaPlane(image))
                 }
             }
             var planes: [Int: GLTFCutoutCoverage.AlphaPlane?] = [:]
@@ -76,9 +75,9 @@ extension GLTFSceneBuilder {
         }
     }
 
-    /// An image handed to a task: immutable once decoded.
+    /// An image handed to a task: immutable once decoded. Nil for one yet to decode.
     private struct ImageRead: @unchecked Sendable {
-        let image: CGImage
+        let image: CGImage?
     }
 
     /// What deciding one MASK material reads, gathered on the actor so the decision can

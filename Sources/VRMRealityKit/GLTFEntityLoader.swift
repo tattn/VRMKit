@@ -6,15 +6,14 @@ import VRMKitRuntime
 
 /// Loads a plain glTF / GLB document into a RealityKit entity graph.
 ///
-/// One loader holds one document. Every load builds a new entity graph while reusing the
-/// meshes, materials and textures the loads before it resolved, so loading the same scene
-/// twice reads no vertex twice.
+/// One loader holds one document. Each load builds a new entity graph, reusing the meshes,
+/// materials and textures earlier loads resolved.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 public final class GLTFEntityLoader {
     public let document: GLTFDocument
     /// The material shaders this loader consults, in order. Materials no shader claims
-    /// render through the built-in Unlit / PBR path, so pass `[]` for that everywhere.
+    /// render through the built-in Unlit / PBR path; pass `[]` to use it everywhere.
     public let shaders: [any GLTFMaterialShader]
 
     let resources: GLTFResourceCache
@@ -27,9 +26,8 @@ public final class GLTFEntityLoader {
 
     /// The largest side a texture keeps, or nil to upload every image as authored.
     ///
-    /// There is no default limit: how large a texture is ever drawn is the app's question,
-    /// not the document's. Setting one trades sharpness for GPU memory: a 4096x4096 RGBA
-    /// image costs about 85 MB with its mipmaps, and models routinely carry several.
+    /// A limit trades sharpness for GPU memory: a 4096x4096 RGBA image costs about 85 MB
+    /// with its mipmaps.
     public let maxTextureDimension: Int?
 
     /// Where the rendered pixels are read, which decides the numbers glTF colors render
@@ -37,24 +35,28 @@ public final class GLTFEntityLoader {
     /// `RealityRenderer` whose output texture is read as sRGB.
     public let outputColorSpace: GLTFOutputColorSpace
 
-    /// Whether the materials compensate for RealityKit's tone mapping, so their colors come out
-    /// as authored through it: MToon pre-inverts the tone curve, and Unlit opts out of it. That
-    /// is what a `RealityView` needs. RealityKit opts a material out by pre-inverting the tone
-    /// curve whether or not the camera applies it, so a `RealityRenderer` that has turned tone
-    /// mapping off through `cameraSettings.isToneMappingEnabled` passes `false` to draw the
-    /// colors as they are. A material shader reads it as ``GLTFMaterialShaderContext/compensatesToneMapping``.
+    /// Whether the materials compensate for RealityKit's tone mapping so their colors come out
+    /// as authored, as a `RealityView` needs: MToon pre-inverts the tone curve and Unlit opts
+    /// out of it. RealityKit's opt-out pre-inverts the curve even when the camera does not
+    /// apply it, so pass `false` for a `RealityRenderer` with `cameraSettings.isToneMappingEnabled` off.
     public let compensatesToneMapping: Bool
+
+    /// When a load builds what RealityKit draws with. `.onDemand` suits an app drawing the
+    /// model with a renderer of its own, which builds them only if it falls back to RealityKit.
+    public let renderResources: GLTFRenderResources
 
     public init(document: GLTFDocument,
                 shaders: [any GLTFMaterialShader] = GLTFEntityLoader.defaultShaders,
                 maxTextureDimension: Int? = nil,
                 outputColorSpace: GLTFOutputColorSpace = .displayP3,
-                compensatesToneMapping: Bool = true) {
+                compensatesToneMapping: Bool = true,
+                renderResources: GLTFRenderResources = .immediate) {
         self.document = document
         self.shaders = shaders
         self.maxTextureDimension = maxTextureDimension
         self.outputColorSpace = outputColorSpace
         self.compensatesToneMapping = compensatesToneMapping
+        self.renderResources = renderResources
         self.resources = GLTFResourceCache(document: document,
                                            shaders: shaders,
                                            maxTextureDimension: maxTextureDimension,
@@ -69,10 +71,11 @@ public final class GLTFEntityLoader {
                             shaders: [any GLTFMaterialShader] = GLTFEntityLoader.defaultShaders,
                             maxTextureDimension: Int? = nil,
                             outputColorSpace: GLTFOutputColorSpace = .displayP3,
-                            compensatesToneMapping: Bool = true) throws {
+                            compensatesToneMapping: Bool = true,
+                            renderResources: GLTFRenderResources = .immediate) throws {
         self.init(document: try GLTFDocument(withURL: url), shaders: shaders,
                   maxTextureDimension: maxTextureDimension, outputColorSpace: outputColorSpace,
-                  compensatesToneMapping: compensatesToneMapping)
+                  compensatesToneMapping: compensatesToneMapping, renderResources: renderResources)
     }
 
     /// Loads a bundled glTF resource.
@@ -80,10 +83,11 @@ public final class GLTFEntityLoader {
                             shaders: [any GLTFMaterialShader] = GLTFEntityLoader.defaultShaders,
                             maxTextureDimension: Int? = nil,
                             outputColorSpace: GLTFOutputColorSpace = .displayP3,
-                            compensatesToneMapping: Bool = true) throws {
+                            compensatesToneMapping: Bool = true,
+                            renderResources: GLTFRenderResources = .immediate) throws {
         self.init(document: try GLTFDocument(named: named), shaders: shaders,
                   maxTextureDimension: maxTextureDimension, outputColorSpace: outputColorSpace,
-                  compensatesToneMapping: compensatesToneMapping)
+                  compensatesToneMapping: compensatesToneMapping, renderResources: renderResources)
     }
 
     /// Loads in-memory glTF data, resolving external resources against `rootDirectory`.
@@ -92,10 +96,11 @@ public final class GLTFEntityLoader {
                             shaders: [any GLTFMaterialShader] = GLTFEntityLoader.defaultShaders,
                             maxTextureDimension: Int? = nil,
                             outputColorSpace: GLTFOutputColorSpace = .displayP3,
-                            compensatesToneMapping: Bool = true) throws {
+                            compensatesToneMapping: Bool = true,
+                            renderResources: GLTFRenderResources = .immediate) throws {
         self.init(document: try GLTFDocument(data: data, rootDirectory: rootDirectory),
                   shaders: shaders, maxTextureDimension: maxTextureDimension, outputColorSpace: outputColorSpace,
-                  compensatesToneMapping: compensatesToneMapping)
+                  compensatesToneMapping: compensatesToneMapping, renderResources: renderResources)
     }
 
     /// glTF extensions this loader implements, to satisfy `extensionsRequired`.
@@ -103,8 +108,7 @@ public final class GLTFEntityLoader {
         resources.supportedRequiredExtensions
     }
 
-    /// Loads the document's default scene, decoding its primitives concurrently off the
-    /// actor the entity graph is built on.
+    /// Loads the document's default scene.
     ///
     /// - Throws: when the glTF holds several scenes and names no default one.
     ///   Pick one with ``loadEntity(withSceneIndex:)``.
@@ -119,7 +123,7 @@ public final class GLTFEntityLoader {
     public func loadEntity(withSceneIndex index: Int) async throws -> GLTFEntity {
         try await queue.run {
             let root = GLTFEntity(document: document, sceneIndex: index, outputColorSpace: outputColorSpace)
-            _ = try await resources.build(into: root)
+            _ = try await resources.build(into: root, renderResources: renderResources, queue: queue)
             try root.setUpInstance(asset: try resources.asset(sceneIndex: index))
             root.invalidateSkinPose()
             root.flushDeformation()
@@ -130,18 +134,43 @@ public final class GLTFEntityLoader {
 
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 extension GLTFResourceCache {
-    /// Builds the scene `root` names into it, and hands back what the build made of the
-    /// document for whoever sets the root up beyond the glTF core.
-    func build(into root: GLTFEntity) async throws -> (GLTFSceneBuilder, GLTFSceneBuilder.BuiltScene) {
-        let builder = GLTFSceneBuilder(resources: self, root: root)
+    /// Builds the scene `root` names into it. An ``GLTFRenderResources/onDemand`` build leaves
+    /// `root` what building its render resources later takes, sharing this cache and `queue`
+    /// with the loads.
+    func build(into root: GLTFEntity,
+               renderResources: GLTFRenderResources,
+               queue: GLTFLoadQueue) async throws -> (GLTFSceneBuilder, GLTFSceneBuilder.BuiltScene) {
+        let builder = GLTFSceneBuilder(resources: self, root: root, buildsRenderResources: renderResources == .immediate)
         try builder.validateDocument()
         let started = ContinuousClock.now
         try await builder.prepare()
         let buildStarted = ContinuousClock.now
         let built = try builder.build()
+        if renderResources == .onDemand {
+            root.deferRenderResources(GLTFDeferredRenderResources(resources: self, queue: queue,
+                                                                  meshes: builder.deferredMeshes))
+        }
+        log("Built scene \(root.sceneIndex)", of: builder, started: started, buildStarted: buildStarted)
+        return (builder, built)
+    }
+
+    /// Builds what RealityKit draws `root` with, for the meshes its load deferred.
+    func buildRenderResources(of root: GLTFEntity,
+                              meshes: [GLTFSceneBuilder.DeferredMesh]) async throws -> GLTFSceneBuilder.BuiltScene {
+        let builder = GLTFSceneBuilder(resources: self, root: root)
+        let started = ContinuousClock.now
+        try await builder.prepareRenderResources()
+        let buildStarted = ContinuousClock.now
+        let built = try builder.build(meshes)
+        log("Built the render resources of scene \(root.sceneIndex)", of: builder, started: started, buildStarted: buildStarted)
+        return built
+    }
+
+    private func log(_ subject: String, of builder: GLTFSceneBuilder, started: ContinuousClock.Instant,
+                     buildStarted: ContinuousClock.Instant) {
         let timings = builder.timings
         Self.gltfLogger.info("""
-            Built scene \(root.sceneIndex, privacy: .public) in \(ContinuousClock.now - started, privacy: .public): \
+            \(subject, privacy: .public) in \(ContinuousClock.now - started, privacy: .public): \
             prepare geometry \(timings.prepareGeometry, privacy: .public), \
             prepare textures \(timings.prepareTextures, privacy: .public) \
             (uploads \(timings.textureUploads, privacy: .public)), \
@@ -151,7 +180,6 @@ extension GLTFResourceCache {
             meshes \(timings.meshResources, privacy: .public) x\(timings.meshResourceCount, privacy: .public), \
             late textures \(timings.textureResources, privacy: .public) x\(timings.textureResourceCount, privacy: .public))
             """)
-        return (builder, built)
     }
 }
 #endif

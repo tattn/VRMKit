@@ -13,19 +13,15 @@ struct VRMComponent: Component {
     let vrm: VRM
 }
 
-/// The root entity of a loaded VRM model, drawing the ``VRMInstance`` that moves it: its
-/// expressions, gaze, spring bones, first-person view and humanoid bones are the instance's.
+/// The root entity of a loaded VRM model, drawing the ``VRMInstance`` that moves it.
 ///
-/// A plain `Entity`, so adding it to a scene is all its lifetime needs: the parent
-/// owns it, and ``VRMUpdateSystem`` animates it while it stays in the scene.
+/// Adding it to a scene is all its lifetime needs: ``VRMUpdateSystem`` animates it while it
+/// stays there.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 public final class VRMEntity: GLTFEntity {
     private static let logger = Logger(subsystem: "com.github.tattn.VRMKit", category: "Expression")
 
-    /// The VRM this entity was loaded from.
-    ///
-    /// - Precondition: the entity came from a ``VRMEntityLoader``, not from
-    ///   ``init()``.
+    /// - Precondition: The entity came from a ``VRMEntityLoader``, not from ``init()``.
     public var vrm: VRM {
         guard let vrm = components[VRMComponent.self]?.vrm else {
             preconditionFailure("This VRMEntity carries no VRM. Load it with VRMEntityLoader.")
@@ -33,14 +29,12 @@ public final class VRMEntity: GLTFEntity {
         return vrm
     }
 
-    /// What moves the model, as the VRM instance it is. Nil on a `clone(recursive:)` copy, which
-    /// only renders.
+    /// Nil on a `clone(recursive:)` copy, which only renders.
     public override var instance: VRMInstance? { vrmInstance }
     private var vrmInstance: VRMInstance?
     /// The entities drawing the mesh of each node, which the instance shows, hides or cuts.
     private var meshEntitiesByNode: [Int: [Entity]] = [:]
 
-    /// Registers the components and system this entity relies on, exactly once per process.
     /// RealityKit instantiates a registered system for every scene, existing ones included,
     /// so registering on first use is enough.
     @MainActor private static let registerRealityKitTypes: Void = {
@@ -94,24 +88,34 @@ public final class VRMEntity: GLTFEntity {
     /// frame. A copy does not carry it over, so it reads its own.
     private var frontDirectionCache: SIMD3<Float>?
 
-    /// Called once per entity, right after its node hierarchy is built: the instance moves
-    /// the pose the node entities copy, and this entity draws the rest of what it hands back.
+    /// Called once per entity, right after its node hierarchy is built.
     func setUpInstance(asset: GLTFAsset,
                        built: GLTFSceneBuilder.BuiltScene,
                        builder: GLTFSceneBuilder) throws {
         guard let pose else {
             throw VRMError._dataInconsistent("a VRM entity needs its pose before its instance")
         }
-        for sceneMesh in built.meshes.values.joined() {
-            meshEntitiesByNode[sceneMesh.nodeIndex, default: []].append(sceneMesh.entity)
-        }
-        let instance = try VRMInstance(asset: asset, pose: pose, materialBase: materialBase(builder: builder))
+        registerMeshEntities(of: built)
+        // Without RealityKit materials the binds start from the asset's, as an app drawing the
+        // model itself reads them.
+        let materialBase = builder.buildsRenderResources
+            ? materialBase(builder: builder)
+            : VRMInstance.materialBase(of: asset)
+        let instance = try VRMInstance(asset: asset, pose: pose, materialBase: materialBase)
         vrmInstance = instance
         adoptInstance(instance)
     }
 
-    /// What an expression's material bind starts from: what the RealityKit material draws
-    /// with, unless a state animating the value keeps it.
+    override func didBuildRenderResources(_ built: GLTFSceneBuilder.BuiltScene) {
+        registerMeshEntities(of: built)
+    }
+
+    private func registerMeshEntities(of built: GLTFSceneBuilder.BuiltScene) {
+        for sceneMesh in built.meshes.values.joined() {
+            meshEntitiesByNode[sceneMesh.nodeIndex, default: []].append(sceneMesh.entity)
+        }
+    }
+
     private func materialBase(builder: GLTFSceneBuilder) -> VRMInstance.MaterialBase {
         VRMInstance.MaterialBase(
             color: { [unowned self] index, type in
@@ -157,14 +161,12 @@ public final class VRMEntity: GLTFEntity {
         return try builder.material(withMaterialIndex: index).currentTextureTransform
     }
 
-    /// Advances the model by one frame: its animations, the code set with
-    /// ``setUpdateHandler(_:at:)``, node constraints, the gaze, spring bones and skinning, in
-    /// that order.
+    /// Advances the model by one frame: animations, the ``setUpdateHandler(_:at:)`` handlers,
+    /// node constraints, gaze, spring bones and skinning, in that order.
     ///
-    /// ``VRMUpdateSystem`` calls this once per render frame, so set
-    /// ``isAutomaticUpdateEnabled`` to `false` before driving the timing manually. A bone
-    /// posed through ``GLTFEntity/pose`` needs nothing more; one posed on its entity has to
-    /// be followed by ``GLTFEntity/invalidateSkinPose()``.
+    /// ``VRMUpdateSystem`` calls this every render frame unless ``isAutomaticUpdateEnabled``
+    /// is `false`. A bone posed on its entity rather than through ``GLTFEntity/pose`` has to be
+    /// followed by ``GLTFEntity/invalidateSkinPose()``.
     public func update(deltaTime: TimeInterval) {
         guard let instance = vrmInstance else { return }
         refreshPoseRoot()
@@ -184,12 +186,11 @@ public final class VRMEntity: GLTFEntity {
         flushDeformation()
     }
 
-    /// Runs `handler` at `stage` of every ``update(deltaTime:)``, with the frame's time, in
-    /// place of the one set there before; nil removes it. This is where code that poses the
-    /// model every frame, such as tracking or IK, fits into the frame.
+    /// Runs `handler` at `stage` of every ``update(deltaTime:)``, replacing the one set there
+    /// before; nil removes it. Per-frame posing such as tracking or IK belongs here.
     ///
-    /// Unlike ``VRMInstance/setUpdateHandler(_:at:)``, the handler runs on the main actor, and the
-    /// entity may move in it: the runtimes after it read where the entity then stands.
+    /// Unlike ``VRMInstance/setUpdateHandler(_:at:)``, the handler runs on the main actor and may
+    /// move the entity: the runtimes after it read where the entity then stands.
     public func setUpdateHandler(_ handler: (@MainActor (TimeInterval) -> Void)?, at stage: VRMUpdateStage) {
         vrmInstance?.setUpdateHandler(handler.map { handler in
             { [weak self] deltaTime in

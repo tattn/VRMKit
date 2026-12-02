@@ -89,9 +89,9 @@ struct ContentView: View {
 }
 ```
 
-`loadEntity()` returns a `VRMEntity`, which draws the `VRMInstance` moving it (`model.instance`): expressions, humanoid bones, spring bones and animation are the instance's, and the entity shows whatever changes in it.
+`loadEntity()` returns a `VRMEntity`, which draws its `VRMInstance` (`model.instance`): expressions, humanoid bones, spring bones and animation live on the instance.
 
-Animations, skinning, constraints and spring bones update every frame automatically. To drive the timing yourself, set `isAutomaticUpdateEnabled = false` and call `update(deltaTime:)`. Spring bones step at a fixed rate, so they swing the same at every display refresh rate.
+The model updates every frame automatically. To drive the timing yourself, set `isAutomaticUpdateEnabled = false` and call `update(deltaTime:)`.
 
 Code that poses the model every frame, such as tracking or IK, runs inside that update at a fixed point:
 
@@ -105,6 +105,8 @@ model.setUpdateHandler({ deltaTime in
 model.instance?.springBoneConfiguration.externalForce = SIMD3<Float>(1, 0, 0) // wind
 model.instance?.resetSpringBones() // after teleporting the model
 ```
+
+An app drawing the model with its own renderer passes `renderResources: .onDemand` to the loader, which skips the RealityKit textures, materials and meshes until `buildRenderResources()`.
 
 ## Expressions / blend shapes
 
@@ -120,7 +122,7 @@ for expression in instance.availableExpressions {
 }
 ```
 
-A face tracker setting the face every frame looks each key up once and then sets the weights by handle, which hashes no key per frame. Expressions it leaves unset keep their weights:
+For per-frame face tracking, look each key up once and set the weights by handle. Expressions left unset keep their weights:
 
 ```swift
 let jawOpen = instance.expressionHandle(for: .custom("jawOpen"))
@@ -130,7 +132,7 @@ if let jawOpen { weights[jawOpen] = trackedJawOpen }
 instance.setExpressions(weights)
 ```
 
-VRM 0.x and 1.0 share this API. A 0.x model's blend shape groups load as the expressions they stand for, so `joy` is set as `.happy`, and `ExpressionPreset.vrm0PresetName` spells it back the 0.x way. `setExpressions` applies several weights at once, which suits per-frame face tracking.
+VRM 0.x and 1.0 share this API: a 0.x blend shape group such as `joy` is set as `.happy`, and `ExpressionPreset.vrm0PresetName` spells it back the 0.x way.
 
 ## Look at
 
@@ -140,7 +142,7 @@ instance.lookAtTarget = .angles(yaw: 15, pitch: -5)        // degrees from the h
 instance.lookAtTarget = nil                                // back to rest
 ```
 
-The eyes stay on the target as either it or the model moves. VRM 0.x and 1.0 share this API, and the model decides whether the gaze turns its eye bones or weighs its look expressions.
+The eyes follow the target as it or the model moves, turning eye bones or weighing look expressions as the model declares.
 
 ## First person
 
@@ -148,7 +150,7 @@ The eyes stay on the target as either it or the model moves. VRM 0.x and 1.0 sha
 instance.firstPersonRenderMode = .firstPerson // a camera at the model's own eyes, as in VR
 ```
 
-The model then draws what VRM's first-person settings show to its own eyes: a mesh annotated `auto` loses the triangles its head draws, so the body stays in view. The load cuts those triangles out of every such mesh. An app that only ever shows the model from outside can skip that work:
+The model then hides what VRM's first-person settings hide from its own eyes, such as the head of a mesh annotated `auto`. An app that only shows the model from outside can skip preparing that:
 
 ```swift
 let loader = try VRMEntityLoader(named: "model.vrm", preparesFirstPerson: false)
@@ -165,7 +167,7 @@ if let pose = model.pose, let neck = model.instance?.node(for: .neck) {
 }
 ```
 
-The model's pose (`GLTFEntity.pose`) is what animation, constraints, spring bones and skinning read and write, and its node entities are a copy of it. A bone written to its entity still works: the next update reads the entities back, or `invalidateSkinPose()` does at once. Set `nodeEntitySynchronization` to `.nodes(...)` to keep only the bones you read or attach things to up to date, which saves most of the cost of posing a model.
+The model's pose (`GLTFEntity.pose`) is what animation, constraints, spring bones and skinning read and write; the node entities are a copy of it. Writing a bone's entity also works: the next update, or `invalidateSkinPose()`, reads it back. Set `nodeEntitySynchronization` to `.nodes(...)` to keep only the bones you read or attach things to up to date, which saves most of the cost of posing a model.
 
 ## VRM animation (.vrma)
 
@@ -237,9 +239,9 @@ entity.updateMaterialStates(GlowState.self) { state in
 
 ### Custom Metal functions
 
-MToon can also draw with Metal functions of your own, built against `Sources/VRMRealityKit/Shaders/MToonRealityKit.h` from the revision you depend on. A shader can ask each MToon material for user rows (`MToonShader(userParameterCount:)`) for the values your functions add. The headers it includes, `MToonCore.h` (the MToon math), `MToonLayout.h` (the parameter rows) and `MToonSampling.h` (how the textures are sampled), use no RealityKit, so an app drawing the model itself from `GLTFEntity.instance` can share the MToon math; it packs the material values of the asset (`GLTFAsset.materials`) and what its reader of the instance takes (`GLTFInstance.makeOutputReader(solvesSkins:)`) in a layout of its own.
+MToon can also draw with Metal functions of your own, built against `Sources/VRMRealityKit/Shaders/MToonRealityKit.h` from the revision you depend on. `MToonShader(userParameterCount:)` gives each material rows for the values your functions add. The MToon math (`MToonCore.h`, `MToonLayout.h`, `MToonSampling.h`) uses no RealityKit, so a renderer of your own can share it.
 
-MASK materials draw with `cutoutSurface` and `cutoutOutlineSurface` when you provide them. Only these may discard fragments: a function that may discard keeps the GPU from skipping hidden fragments for every material drawn with it. A MASK material whose base color alpha reaches the cutoff at every texel its triangles sample draws as OPAQUE, with the plain functions: exporters mark whole models MASK while only the hair and lace cut anything out.
+MASK materials draw with `cutoutSurface` and `cutoutOutlineSurface`; only these may discard fragments. A MASK material that never cuts anything out draws as OPAQUE with the plain functions.
 
 ```swift
 let library = try device.makeDefaultLibrary(bundle: .main)
@@ -291,7 +293,7 @@ if let glow = entity.gltf.materials.firstIndex(where: { $0.name == "Glow" }) {
 }
 ```
 
-Skinning and morphing run in a compute kernel, and only when a pose or weight changed. The rest-pose vertex data behind a model entity is readable through `gltfMeshGeometry`.
+The rest-pose vertex data behind a model entity is readable through `gltfMeshGeometry`.
 
 </details>
 
