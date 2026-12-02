@@ -6,9 +6,7 @@ import Foundation
 
 /// What a ``GLTFEditableDocument/prune()`` did.
 ///
-/// Pruning renumbers everything it keeps, so an index saved from an earlier
-/// edit points at a different entry afterwards, or past the end. Ask this where
-/// the old one landed.
+/// Pruning renumbers what it keeps; ask this where an earlier index landed.
 public struct GLTFPruneResult: Sendable {
     /// How many BIN bytes the prune reclaimed.
     public let reclaimedByteCount: Int

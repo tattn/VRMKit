@@ -52,8 +52,7 @@ extension GLTFEntity {
         return controller
     }
 
-    /// Puts a playback just started on the render tick, and skins the model once so the
-    /// first frame is already correct.
+    /// Skins the model once so the first frame is already correct.
     func didStartPlayback() {
         components.set(GLTFAnimationPlaybackComponent())
         flushDeformation()
@@ -61,9 +60,8 @@ extension GLTFEntity {
 
     /// Advances the running glTF animations by one frame and skins the result.
     ///
-    /// RealityKit's update calls this once per render frame. Call it yourself only for a
-    /// scene that RealityKit does not update. A ``VRMEntity`` advances its animations in
-    /// ``VRMEntity/update(deltaTime:)``, so call that instead.
+    /// RealityKit calls this every render frame; call it yourself only for a scene RealityKit
+    /// does not update. A ``VRMEntity`` advances them in ``VRMEntity/update(deltaTime:)`` instead.
     public func updateAnimations(deltaTime: TimeInterval) {
         adoptNodeEntitiesPosedFromOutside()
         if let instance, instance.animationPlayer.isPlaying {

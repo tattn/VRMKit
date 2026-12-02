@@ -4,10 +4,8 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// Decodes `Decodable` values straight off a ``JSONValue`` tree.
-///
-/// Bridging a subtree into the typed model this way walks the values as they
-/// stand; nothing is serialized back to text on the way.
+/// Decodes `Decodable` values straight off a ``JSONValue`` tree, without
+/// serializing back to text.
 package enum JSONValueDecoding {
     package static func decode<T: Decodable>(_ type: T.Type, from value: JSONValue) throws -> T {
         try DecoderImpl(value: value, path: nil).unwrap(type)

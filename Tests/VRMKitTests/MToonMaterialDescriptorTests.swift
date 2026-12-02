@@ -285,27 +285,16 @@ struct MToonMaterialDescriptorTests {
         #expect(descriptor.emissiveTexture?.texCoord == 0)
     }
 
-    @Test
-    func testVRM0ShadeTextureTakesPriorityOverMainTexture() throws {
+    @Test(arguments: [(textures: #"{"_MainTex": 2, "_ShadeTexture": 4}"#, shadeTexture: 4),
+                      (#"{"_MainTex": 2}"#, 2)])
+    func testVRM0ShadeTextureFallsBackToMainTexture(textures: String, shadeTexture: Int) throws {
         let descriptor = try #require(MToonMaterialDescriptor(
             material: material(),
-            materialProperty: vrm0MaterialProperty(textures: #"{"_MainTex": 2, "_ShadeTexture": 4}"#)
+            materialProperty: vrm0MaterialProperty(textures: textures)
         ))
 
         #expect(descriptor.baseColorTexture?.index == 2)
-        #expect(descriptor.shadeMultiplyTexture?.index == 4)
-        #expect(descriptor.shadeMultiplyTexture?.texCoord == 0)
-    }
-
-    @Test
-    func testVRM0ShadeTextureFallsBackToMainTexture() throws {
-        let descriptor = try #require(MToonMaterialDescriptor(
-            material: material(),
-            materialProperty: vrm0MaterialProperty(textures: #"{"_MainTex": 2}"#)
-        ))
-
-        #expect(descriptor.baseColorTexture?.index == 2)
-        #expect(descriptor.shadeMultiplyTexture?.index == 2)
+        #expect(descriptor.shadeMultiplyTexture?.index == shadeTexture)
         #expect(descriptor.shadeMultiplyTexture?.texCoord == 0)
     }
 
@@ -345,31 +334,16 @@ struct MToonMaterialDescriptorTests {
         #expect(descriptor.normalScale == 1)
     }
 
-    @Test
-    func testVRM0CullModePreservesFrontBackAndDisabledValues() throws {
-        let expected: [(Float, MToonMaterialDescriptor.CullMode)] = [
-            (0, .none),
-            (1, .front),
-            (2, .back)
-        ]
-
-        for (value, cullMode) in expected {
-            let descriptor = try #require(MToonMaterialDescriptor(
-                material: material(),
-                materialProperty: vrm0MaterialProperty(floats: #"{"_CullMode": \#(value)}"#)
-            ))
-            #expect(descriptor.cullMode == cullMode)
-        }
-    }
-
-    @Test
-    func testVRM0InvalidCullModeUsesMaterialFallback() throws {
+    /// A value that names no mode falls back to the glTF material, which culls back faces.
+    @Test(arguments: [(value: Float(0), cullMode: MToonMaterialDescriptor.CullMode.none),
+                      (1, .front), (2, .back), (1.5, .back)])
+    func testVRM0CullMode(value: Float, cullMode: MToonMaterialDescriptor.CullMode) throws {
         let descriptor = try #require(MToonMaterialDescriptor(
             material: material(),
-            materialProperty: vrm0MaterialProperty(floats: #"{"_CullMode": 1.5}"#)
+            materialProperty: vrm0MaterialProperty(floats: #"{"_CullMode": \#(value)}"#)
         ))
 
-        #expect(descriptor.cullMode == .back)
+        #expect(descriptor.cullMode == cullMode)
     }
 
     @Test

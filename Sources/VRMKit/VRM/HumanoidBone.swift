@@ -6,10 +6,8 @@ import Foundation
 
 /// A bone of the VRM humanoid rig, named as VRM 1.0 names it.
 ///
-/// The two VRM versions disagree about the thumb: 0.x counts its joints
-/// proximal / intermediate / distal where 1.0 counts the same three
-/// metacarpal / proximal / distal. One name per joint is what lets a bone mean
-/// the same anatomy whichever version a model is, and ``init(vrm0Name:)``
+/// VRM 0.x names the thumb joints proximal / intermediate / distal where 1.0
+/// names the same three metacarpal / proximal / distal; ``init(vrm0Name:)``
 /// translates at the 0.x boundary.
 public enum HumanoidBone: String, CaseIterable, Sendable {
     case hips

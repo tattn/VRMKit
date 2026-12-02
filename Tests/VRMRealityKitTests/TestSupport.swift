@@ -6,7 +6,6 @@ import VRMKit
 import VRMTestSupport
 @testable import VRMRealityKit
 
-/// Shared fixtures and helpers for the VRMRealityKit test target.
 enum TestSupport {
     /// Loads one of the bundled glTF sample assets through the generic loader.
     /// Reading it from its URL is what exercises external-resource resolution.
@@ -16,9 +15,7 @@ enum TestSupport {
         try await GLTFEntityLoader(withURL: asset.url).loadEntity()
     }
 
-    /// Loads a bundled glTF sample asset with its JSON rewritten in memory, so a
-    /// test can feed the loader an unusual or malformed variant of a fixture
-    /// without shipping one.
+    /// Loads a bundled glTF sample asset with its JSON rewritten in memory.
     @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
     @MainActor
     static func loader(_ asset: GLTFSampleAsset,
@@ -77,9 +74,8 @@ enum TestSupport {
 
     static var aliciaSolidData: Data { VRMSampleAsset.aliciaSolid.data }
 
-    /// Rewrites the fixture's glTF JSON in memory. Loaders accept the returned
-    /// data directly, so no temporary files are written. `name` identifies the
-    /// variant in failure messages.
+    /// Rewrites the fixture's glTF JSON in memory. `name` identifies the variant in failure
+    /// messages.
     static func modifiedSeedSanData(name: String,
                                     modify: (inout [String: JSONValue]) throws -> Void) throws -> Data {
         do {
@@ -118,8 +114,7 @@ enum TestSupport {
     }
 
     /// Rewrites a single glTF material of the fixture, and lists `requiredExtensions`
-    /// in the document's `extensionsRequired`. Wraps the repeated
-    /// unwrap/mutate/write-back dance the material tests all need.
+    /// in the document's `extensionsRequired`.
     static func modifiedSeedSanMaterial(name: String,
                                         index: Int = 0,
                                         requiring requiredExtensions: [String] = [],
@@ -210,8 +205,7 @@ enum TestSupport {
         }
     }
 
-    /// Whether `entity` hangs under `ancestor`, i.e. whether it is part of that
-    /// entity graph at all.
+    /// Whether `entity` hangs under `ancestor`.
     @MainActor
     static func isDescendant(_ entity: Entity, of ancestor: Entity) -> Bool {
         var current: Entity? = entity
@@ -252,10 +246,8 @@ enum TestSupport {
         return parameters
     }
 
-    /// The MToon parameter rows a material is built with, read through a builder
-    /// rather than a loaded scene. Every row a material starts out with is settled
-    /// when the material is built, so a test that only reads them needs no entity
-    /// graph and pays for one material instead of a whole model.
+    /// The MToon parameter rows a material is built with, read through a builder so a test
+    /// pays for one material instead of a whole model.
     @MainActor
     @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
     static func mtoonParameters(of loader: some MaterialInspectingLoader,

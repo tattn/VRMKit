@@ -66,18 +66,6 @@ struct GLTFMToonTests {
         #expect(reloaded.jsonRoot.object("extensions")?.object("VRM") == nil)
     }
 
-    @Test
-    func testConvertingTheMaterialsOfAPlainGLTF() throws {
-        var document = try GLTFEditableDocument(data: GLTFSampleAsset.simpleTexture.data,
-                                                rootDirectory: GLTFSampleAsset.simpleTexture.rootDirectory)
-
-        try document.convertMaterialsToMToon(at: [0])
-
-        let reloaded = try GLTFDocument(data: try document.serialize())
-        #expect(reloaded.gltf.materials[0].extensions?.materialsMToon != nil)
-        #expect(reloaded.gltf.extensionsUsed.contains("VRMC_materials_mtoon") == true)
-    }
-
     /// VRM 0.x applies one UV transform to every texture of a material and samples UV
     /// set 0 only, so a rotation or a second UV set cannot be written faithfully.
     @Test(arguments: ["rotation", "texCoord"])

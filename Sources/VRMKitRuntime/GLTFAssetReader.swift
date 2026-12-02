@@ -6,21 +6,17 @@ import Foundation
 import SIMDCompat
 import VRMKit
 
-/// Reads a document into ``GLTFAsset``: its structure validated, its skins ordered
-/// parents first, and the vertex data of every mesh a scene draws decoded.
-///
-/// Everything it holds is resolved when it is made, so a read decodes the primitives of
-/// a model at once, off whichever actor asked for them.
+/// Reads a document into ``GLTFAsset``. Everything it holds is resolved when it is made, so
+/// a read decodes the primitives of a model at once, off whichever actor asked for them.
 package struct GLTFAssetReader: Sendable {
     package let document: GLTFDocument
-    /// What reading the document as a VRM adds. Nil for a plain glTF.
+    /// Nil for a plain glTF.
     package let profile: VRMAssetProfile?
     package let hierarchy: GLTFNodeHierarchy
     package let skins: [GLTFAsset.Skin]
     package let decoder: GLTFGeometryDecoder
     private var gltf: GLTF { document.gltf }
 
-    /// Which glTF mesh one node draws, and through which skin.
     package struct DrawnMesh: Sendable {
         package let nodeIndex: Int
         package let meshIndex: Int
@@ -197,7 +193,6 @@ package struct GLTFAssetReader: Sendable {
                 cutsHead: !headJoints(ofNodeAt: nodeIndex, meshIndex: meshIndex, skinIndex: skinIndex).isEmpty)
     }
 
-    /// A mesh and what decoding it ran into.
     package struct BuiltMesh: Sendable {
         package let mesh: GLTFAsset.Mesh
         package let warnings: [GLTFGeometryWarning]

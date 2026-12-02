@@ -5,12 +5,10 @@ import Foundation
 #endif
 import SIMDCompat
 
-/// Canonical `VRMC_materials_mtoon` 1.0 material model, which every MToon value in this
-/// package passes through: the extension, the VRM 0.x material property and a converted
-/// standard material all become one of these, and writing takes the same routes back out.
+/// Canonical `VRMC_materials_mtoon` 1.0 material model that the extension, the VRM 0.x
+/// material property and converted standard materials are read into and written from.
 ///
-/// Declares no initializer of its own, so the memberwise one stays available to
-/// ``VRM0MToonProperty``.
+/// Declares no initializer so the memberwise one stays available to ``VRM0MToonProperty``.
 public struct MToonMaterialDescriptor: Equatable, Sendable {
     public enum CullMode: Sendable {
         case none
@@ -18,7 +16,6 @@ public struct MToonMaterialDescriptor: Equatable, Sendable {
         case back
     }
 
-    /// Shared with the standard material paths; the alias keeps the vocabulary local.
     public typealias Texture = GLTFSampledTexture
 
     public package(set) var baseColorFactor: SIMD4<Float>
@@ -58,9 +55,8 @@ public struct MToonMaterialDescriptor: Equatable, Sendable {
 }
 
 package extension MToonMaterialDescriptor {
-    /// What MToon data a glTF material carries. A material authored against an
-    /// unimplemented spec version is still MToon, so it is told apart from one
-    /// carrying no MToon data at all.
+    /// What MToon data a glTF material carries, telling an unsupported spec version
+    /// apart from no MToon data at all.
     enum Resolution {
         case none
         case supported(MToonMaterialDescriptor)
@@ -172,8 +168,7 @@ package extension MToonMaterialDescriptor {
 }
 
 public extension MToonMaterialDescriptor {
-    /// Whether the material draws an inverted-hull outline: a width mode other than none and a
-    /// width above zero.
+    /// Whether the material draws an inverted-hull outline.
     var hasOutline: Bool {
         switch outlineWidthMode {
         case .none:
@@ -274,9 +269,8 @@ package extension MToonMaterialDescriptor {
         return mtoon
     }
 
-    /// Every texture the material samples, so a writer knows whether the document has to
-    /// declare `KHR_texture_transform`. The matcap is sampled by view direction, which is
-    /// why ``uvAccessedTextures`` leaves it out.
+    /// Every texture the material samples, including the matcap that
+    /// ``uvAccessedTextures`` leaves out because it is sampled by view direction.
     var textures: [Texture] {
         uvAccessedTextures + [matcapTexture].compactMap { $0 }
     }

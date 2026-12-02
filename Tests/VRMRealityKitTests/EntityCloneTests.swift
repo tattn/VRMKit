@@ -52,10 +52,8 @@ struct EntityCloneTests {
         clone.update(deltaTime: 1.0 / 60.0)
     }
 
-    /// A copy with its own material parameters starts from the original's and then
-    /// takes lighting on its own, each holding parameter rows of its own. It keeps what
-    /// the original's expressions had written to its materials at the call, however the
-    /// original moves on.
+    /// A copy with its own material parameters starts from the original's rows, expression
+    /// writes included, and is lit on its own from then on however the original moves.
     @Test
     func testACloneWithOwnMaterialParametersIsLitOnItsOwn() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *), TestSupport.isMToonRenderingAvailable else { return }
@@ -120,13 +118,11 @@ struct EntityCloneTests {
         let copy = vrmEntity.snapshot()
         let copiedAccessory = try #require(copy.findEntity(named: accessory.name) as? GLTFEntity)
 
-        // The accessory's copy draws with the accessory's rows, left out of the model's states
         #expect(copiedAccessory.mtoonParameters(forMaterialIndex: accessoryIndex)?.baseColor == accessoryBase)
         #expect(copiedAccessory.mtoonParameters(forMaterialIndex: accessoryIndex)?.lightColor == SIMD4(tint, 1))
         #expect(copy.materialIndices(under: copiedAccessory).isEmpty)
         #expect(copiedAccessory.materialIndices(under: copiedAccessory) == [accessoryIndex])
 
-        // and takes lighting on its own from there
         copiedAccessory.setMToonLighting(direction: SIMD3(0, 0, 1), color: SIMD3(1, 1, 1), ambient: .zero)
         #expect(accessory.mtoonParameters(forMaterialIndex: accessoryIndex)?.lightColor == SIMD4(tint, 1))
     }

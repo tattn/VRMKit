@@ -69,33 +69,46 @@ struct RenderQueueTests {
         #expect(!(head.first?.components.has(ModelSortGroupComponent.self) ?? true))
     }
 
-    /// Blended parts at different queues draw from model entities of their own,
-    /// sorted in queue order, while the rest of the mesh keeps its entity.
+    /// Blended parts at different queues draw from model entities of their own, sorted in
+    /// queue order, while the rest of the mesh keeps its entity. Parts of different meshes
+    /// keep their queue order too, as bangs blended over the face of another mesh do: the
+    /// sort group is the whole model's.
     @Test
     func testDifferentQueuesSplitTheBlendedPartsIntoSortedEntities() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let modified = try TestSupport.modifiedSeedSanMaterial(name: "queue-split", index: Self.opaqueEye) { material in
-            material["alphaMode"] = "BLEND"
-            var extensions = material.object("extensions") ?? [:]
-            var mtoon = extensions.object("VRMC_materials_mtoon") ?? [:]
-            mtoon["renderQueueOffsetNumber"] = -1
-            extensions["VRMC_materials_mtoon"] = .object(mtoon)
-            material["extensions"] = .object(extensions)
+        // Seed-san's hair, drawn by meshes other than `head`.
+        let hair = 0
+        let modified = try TestSupport.modifiedSeedSanData(name: "queue-split") { json in
+            var materials = json.objects("materials")
+            for index in [Self.opaqueEye, hair] {
+                materials[index]["alphaMode"] = "BLEND"
+                var extensions = materials[index].object("extensions") ?? [:]
+                var mtoon = extensions.object("VRMC_materials_mtoon") ?? [:]
+                mtoon["renderQueueOffsetNumber"] = -1
+                extensions["VRMC_materials_mtoon"] = .object(mtoon)
+                materials[index]["extensions"] = .object(extensions)
+            }
+            json["materials"] = .objects(materials)
         }
         let entity = try await VRMEntityLoader(withData: modified).loadEntity()
         let head = Self.headModelEntities(in: entity)
         #expect(head.count == 3)
 
-        func sortOrder(ofMaterial materialIndex: Int) throws -> ModelSortGroupComponent {
-            let modelEntity = try #require(head.first {
-                $0.components[GLTFMaterialSlotsComponent.self]?.materialIndices == [materialIndex]
+        func sortedPart(ofMaterial materialIndex: Int) throws -> (sort: ModelSortGroupComponent, mesh: Entity?) {
+            let modelEntity = try #require(entity.modelEntitiesInHierarchy.first {
+                !$0.components.has(GLTFMaterialPassComponent.self)
+                    && $0.components[GLTFMaterialSlotsComponent.self]?.materialIndices == [materialIndex]
             })
-            return try #require(modelEntity.components[ModelSortGroupComponent.self])
+            return (try #require(modelEntity.components[ModelSortGroupComponent.self]), modelEntity.parent)
         }
-        let under = try sortOrder(ofMaterial: Self.opaqueEye)
-        let over = try sortOrder(ofMaterial: Self.blendedEye)
-        #expect(under.group == over.group)
-        #expect(under.order < over.order)
+        let over = try sortedPart(ofMaterial: Self.blendedEye)
+        let underInHead = try sortedPart(ofMaterial: Self.opaqueEye)
+        #expect(underInHead.sort.group == over.sort.group, "within the head mesh")
+        #expect(underInHead.sort.order < over.sort.order, "within the head mesh")
+        let underInHair = try sortedPart(ofMaterial: hair)
+        #expect(underInHair.mesh !== over.mesh, "the hair part is meant to be in another mesh")
+        #expect(underInHair.sort.group == over.sort.group, "across meshes")
+        #expect(underInHair.sort.order < over.sort.order, "across meshes")
 
         let rest = try #require(head.first { !$0.components.has(ModelSortGroupComponent.self) })
         #expect(rest.components[GLTFMaterialSlotsComponent.self]?.materialIndices == [2])
@@ -109,36 +122,6 @@ struct RenderQueueTests {
                 #expect(entity.materialStates[materialIndex]?.bindings.contains { $0.modelEntity === modelEntity } == true)
             }
         }
-    }
-
-    /// Blended parts of different meshes keep their queue order too, as bangs blended
-    /// over the face of another mesh do: the sort group is the whole model's.
-    @Test
-    func testQueuesOrderBlendedPartsAcrossMeshes() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let underneath = 0
-        let modified = try TestSupport.modifiedSeedSanMaterial(name: "queue-across-meshes", index: underneath) { material in
-            material["alphaMode"] = "BLEND"
-            var extensions = material.object("extensions") ?? [:]
-            var mtoon = extensions.object("VRMC_materials_mtoon") ?? [:]
-            mtoon["renderQueueOffsetNumber"] = -1
-            extensions["VRMC_materials_mtoon"] = .object(mtoon)
-            material["extensions"] = .object(extensions)
-        }
-        let entity = try await VRMEntityLoader(withData: modified).loadEntity()
-
-        func sortOrder(ofMaterial materialIndex: Int) throws -> (ModelSortGroupComponent, Entity?) {
-            let modelEntity = try #require(entity.modelEntitiesInHierarchy.first {
-                !$0.components.has(GLTFMaterialPassComponent.self)
-                    && $0.components[GLTFMaterialSlotsComponent.self]?.materialIndices == [materialIndex]
-            })
-            return (try #require(modelEntity.components[ModelSortGroupComponent.self]), modelEntity.parent)
-        }
-        let (under, underMesh) = try sortOrder(ofMaterial: underneath)
-        let (over, overMesh) = try sortOrder(ofMaterial: Self.blendedEye)
-        #expect(underMesh !== overMesh, "the two parts are meant to be in different meshes")
-        #expect(under.group == over.group)
-        #expect(under.order < over.order)
     }
 
     /// The model entities drawing Seed-san's `head` mesh, the siblings of the one

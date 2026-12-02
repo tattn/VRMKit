@@ -1,12 +1,9 @@
 import SIMDCompat
 import VRMKit
 
-/// Where a node is in world space.
-///
-/// The matrix composes exactly, including the shear a non-uniform scale above a
-/// rotation produces, which a translation-rotation-scale triple cannot hold. The
-/// rotation is composed alongside it as the quaternion product the spring and
-/// constraint solvers are written against.
+/// Where a node is in world space. The matrix keeps the shear a non-uniform scale above
+/// a rotation produces, which a translation-rotation-scale triple cannot hold; the
+/// rotation is composed alongside it as the quaternion the solvers are written against.
 package struct SpringBoneWorldTransform: Sendable {
     package var matrix: simd_float4x4
     package var rotation: simd_quatf

@@ -78,7 +78,9 @@ struct MToonTextureSlotRenderingTests {
     }
 
     /// A black outline width multiply texture leaves no outline, as
-    /// VRMC_materials_mtoon defines it, where a white one keeps the full width.
+    /// VRMC_materials_mtoon defines it, where a white one keeps the full width. A
+    /// grayscale one is read from green like any other, though RealityKit keeps a
+    /// grayscale image in one channel.
     @Test
     func testOutlineWidthMultiplyTextureNarrowsTheOutline() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *), OffscreenRenderer.isAvailable,
@@ -87,22 +89,11 @@ struct MToonTextureSlotRenderingTests {
         let bare = try await cubeWidth(outlineMask: nil)
         let unmasked = try await cubeWidth(outlineMask: SIMD3(255, 255, 255))
         let masked = try await cubeWidth(outlineMask: SIMD3(0, 0, 0))
+        let grayscale = try await cubeWidth(outlineMask: SIMD3(255, 255, 255), isGrayscale: true)
 
         #expect(unmasked - bare > 4, "no outline band to mask: \(unmasked)px vs \(bare)px")
         #expect(masked - bare <= 1, "masked outline grew the silhouette by \(masked - bare)px")
-    }
-
-    /// A grayscale outline width multiply texture is read from green like any
-    /// other, though RealityKit keeps a grayscale image in one channel.
-    @Test
-    func testGrayscaleOutlineWidthMultiplyTextureKeepsTheOutline() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *), OffscreenRenderer.isAvailable,
-              TestSupport.isMToonRenderingAvailable else { return }
-
-        let bare = try await cubeWidth(outlineMask: nil)
-        let unmasked = try await cubeWidth(outlineMask: SIMD3(255, 255, 255), isGrayscale: true)
-
-        #expect(unmasked - bare > 4, "a white grayscale mask left no outline: \(unmasked)px vs \(bare)px")
+        #expect(grayscale - bare > 4, "a white grayscale mask left no outline: \(grayscale)px vs \(bare)px")
     }
 
     /// The drawn width across the middle row of a cube turned 45° so the

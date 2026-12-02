@@ -9,20 +9,14 @@
 
 using namespace metal;
 
-// The RealityKit adapter for the MToon specification math in MToonCore.h: how the
-// material MToonShader binds (the layout in MToonLayout.h, the sampling in
-// MToonSampling.h, and custom.value) reaches a RealityKit surface shader, and the
-// helpers the entry points in MToon.metal are built from.
-// Functions named realityKitApproximate* are approximations imposed by
-// RealityKit's CustomMaterial constraints, not MToon semantics.
-//
-// A replacement entry point (MToonShaderFunctions) includes this header. Its
-// functions are inline, so several source files of one library can include it.
+// The RealityKit adapter for MToonCore.h, which the entry points in MToon.metal and any
+// replacement (MToonShaderFunctions) are built from. Functions named
+// realityKitApproximate* are approximations imposed by CustomMaterial, not MToon
+// semantics. Everything is inline so several sources of one library can include it.
 
-// The parameter texture is one row of texels, as wide as the app's user rows make
-// it, so a row is fetched by index rather than sampled at a fixed width. A fetch
-// needs no derivatives, which leaves the compiler free to sink these reads into
-// the branches that actually consume them.
+// The parameter texture's width depends on the user rows, so rows are fetched by
+// index. A fetch needs no derivatives, so the compiler can sink it into the branch
+// that consumes it.
 inline half4 mtoonParameter(realitykit::texture::textures textures, float row)
 {
     return textures.custom().read(uint2(uint(row), 0));
@@ -70,10 +64,9 @@ inline float3 realityKitInverseToneMap(float3 color)
                   realityKitInverseToneMapChannel(color.z));
 }
 
-// The inversion assumes the render pass tone maps. A renderer that has turned
-// tone mapping off (RealityRenderer.cameraSettings.isToneMappingEnabled) says
-// so through custom_parameter().x == 0 and gets the color as is; the table is
-// calibrated for one tone curve and does not hold on every platform.
+// The inversion assumes the render pass tone maps; custom_parameter().x == 0 marks a
+// renderer with tone mapping off, which gets the color as is. The table is calibrated
+// for one tone curve and does not hold on every platform.
 inline float3 mtoonOutputColor(float4 customParameter, float3 color)
 {
     return customParameter.x > 0.5f ? realityKitInverseToneMap(color) : color;
@@ -115,8 +108,8 @@ inline float3 mtoonShadingNormal(realitykit::surface_parameters params,
         return geometryNormal;
     }
     // RealityKit makes the tangent frame right-handed, turning the tangent over where the mesh's
-    // frame is left-handed (mirrored UVs). The loader passes that hand in uv1.x to turn it back,
-    // as glTF's tangent w does; a mesh without tangents reaches no further than the check above.
+    // frame is left-handed (mirrored UVs). uv1.x carries that hand to turn it back, as glTF's
+    // tangent w does.
     float3 tangent = normalize(rawTangent) * (params.geometry().uv1().x < 0.0 ? -1.0 : 1.0);
     float3 bitangent = normalize(rawBitangent);
     return normalize(tangent * float(tangentNormal.x)
@@ -146,8 +139,6 @@ inline float2 mtoonAnimatedUVImpl(realitykit::texture::textures textures,
         mask = float(mtoonWrappedSample<ImplicitLOD>(textures.ambient_occlusion(), maskUV, uvAnimationMaskSampler).b);
     }
 
-    // Scrolling without rotation is the common case, so the rotation is its own
-    // branch rather than a sin/cos of a zero angle.
     float2 animated = uv;
     if (uvAnimation.z != 0.0h) {
         float angle = float(uvAnimation.z) * time * mask;
@@ -205,12 +196,9 @@ inline float3 realityKitAwayFromCamera(realitykit::geometry_parameters params)
     return normalize(transpose(viewRotation) * viewPosition.xyz);
 }
 
-// RealityKit's geometry_parameters exposes projection matrices but no viewport
-// size, so a screen-coordinate width is a fraction of the normalized screen
-// height rather than a pixel count.
-//
-// Returns the distance covering that fraction, in view space, which is also the
-// world-space distance it is applied as: a camera does not scale.
+// geometry_parameters exposes no viewport size, so a screen-coordinate width is a
+// fraction of the screen height rather than a pixel count. Returns the view-space
+// distance covering it, which equals the world-space one since a camera does not scale.
 inline float realityKitApproximateScreenOutlineWidth(realitykit::geometry_parameters params, float width, float3 worldDirection)
 {
     float4x4 modelToView = params.uniforms().model_to_view();
@@ -247,10 +235,9 @@ inline float realityKitApproximateScreenOutlineWidth(realitykit::geometry_parame
     return (width * 2.0) / ndcPerViewUnit;
 }
 
-// custom.value.w is the room the loader granted the pass outside the mesh's
-// bounding box, in the mesh's own space. Staying inside it stops a wide outline,
-// above all a screen-coordinate one far from the camera, from being culled along
-// with the box it has left. 0 means no budget was written.
+// custom.value.w is the room the loader granted the pass outside the mesh's bounding
+// box, in model space; 0 means none was written. Staying inside it keeps a wide outline
+// from being culled with the box it has left.
 inline float mtoonBudgetedOutlineWidth(realitykit::geometry_parameters params, float width, float3 worldDirection)
 {
     float budget = params.uniforms().custom_parameter().w;

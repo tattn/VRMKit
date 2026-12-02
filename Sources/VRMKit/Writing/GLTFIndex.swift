@@ -9,12 +9,10 @@ public protocol GLTFIndexKind: Sendable {
     static var arrayName: String { get }
 }
 
-/// An index into one of a glTF document's arrays: a top-level one, or one an
-/// extension carries.
+/// A typed index into one of a glTF document's arrays, top-level or carried by an
+/// extension, so a material index cannot reach an API that wants a node.
 ///
-/// Every index in the format is a plain integer, and the type is what stops a material
-/// index reaching an API that wanted a node. An index is only meaningful against the
-/// document it came from; ``GLTFPruneResult`` is how one survives a prune's renumbering.
+/// It is only meaningful against its document; ``GLTFPruneResult`` maps it across a prune.
 public struct GLTFIndex<Kind: GLTFIndexKind>: Hashable, Sendable, Comparable {
     public let rawValue: Int
 

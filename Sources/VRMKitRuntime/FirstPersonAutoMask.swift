@@ -1,17 +1,11 @@
 import SIMDCompat
 import VRMKit
 
-/// What a first-person camera draws of one skinned primitive whose mesh VRM
-/// annotates `auto`.
-///
-/// VRM takes out the triangles the head draws, so a model wearing one mesh from
-/// head to foot still has a body to look down at.
+/// What a first-person camera draws of one skinned `auto` primitive. VRM takes out
+/// the triangles the head draws, so a one-mesh model still has a body to look down at.
 package enum FirstPersonPrimitiveMask: Equatable {
-    /// The head draws nothing of it, so it is drawn whole.
     case whole
-    /// The head draws all of it, so nothing is drawn.
     case nothing
-    /// The triangles left once the head's are taken out.
     case triangles([UInt32])
 }
 

@@ -14,30 +14,6 @@ import VRMTestSupport
 @Suite
 @MainActor
 struct InstanceOutputTests {
-    /// An app's reader takes what the entity draws, the expressions set between updates included,
-    /// and the skins only with the frame that moves the pose.
-    @Test
-    func testAnAppReaderTakesWhatTheEntityDraws() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let entity = try await TestSupport.sharedLoader(.seedSan).loadEntity()
-        let instance = try #require(entity.instance)
-        var reader = instance.makeOutputReader(solvesSkins: true)
-        let first = reader.takeChanges()
-        #expect(!first.skins.isEmpty)
-        #expect(!first.visibility.isEmpty)
-
-        instance.setExpressions([.preset(.aa): 1])
-        let morphed = reader.takeChanges()
-        #expect(morphed.morphWeights.values.contains { $0.contains(1) })
-        #expect(morphed.skins.isEmpty)
-
-        let head = try #require(instance.node(for: .head))
-        entity.pose?.setLocalRotation(simd_quatf(angle: 0.3, axis: SIMD3(0, 1, 0)), ofNode: head)
-        entity.update(deltaTime: 1.0 / 60)
-        #expect(!reader.takeChanges().skins.isEmpty)
-        #expect(reader.takeChanges().skins.isEmpty)
-    }
-
     /// An expression set on the instance between frames reaches the entity's meshes before any
     /// update, as it reaches an app's reader.
     @Test

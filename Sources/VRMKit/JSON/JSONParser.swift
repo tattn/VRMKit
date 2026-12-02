@@ -7,9 +7,8 @@ import Foundation
 /// Reads JSON text (RFC 8259, any value at the top) into a ``JSONValue``.
 ///
 /// Its own reader rather than `JSONSerialization`, which only full Foundation has and which
-/// brings ICU with it off Apple platforms. A number written with a fraction or an exponent
-/// reads as ``JSONValue/double(_:)`` and one without as ``JSONValue/int(_:)`` unless it
-/// overflows `Int`, so a rewrite spells each number the way the document did.
+/// brings ICU with it off Apple platforms. A number without a fraction or exponent reads as
+/// ``JSONValue/int(_:)`` unless it overflows, so a rewrite spells it the way the document did.
 struct JSONParser {
     struct Failure: Error, CustomStringConvertible {
         let message: String

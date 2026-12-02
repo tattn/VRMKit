@@ -5,10 +5,9 @@ import Foundation
 #endif
 import SIMDCompat
 
-/// One `VRMC_springBone` spring, as an edit adds it to a VRM 1.0 model.
+/// One `VRMC_springBone` spring to add to a VRM 1.0 model.
 ///
-/// A spring swings each joint towards the next, so the last is a tail rather than a
-/// joint that swings, and its parameters go unread. ``VRM0SpringBoneGroup`` is the
+/// The last joint is a tail whose parameters go unread. ``VRM0SpringBoneGroup`` is the
 /// VRM 0.x shape.
 public struct VRM1Spring: Equatable, Sendable {
     /// The joints the swing runs through, each below the one before it. A node skipped
@@ -32,8 +31,8 @@ public struct VRM1Spring: Equatable, Sendable {
         self.colliderGroups = colliderGroups
     }
 
-    /// A spring whose joints all swing alike, as a merged prop usually does. The
-    /// parameters go to every node but the last, left the bare tail it is read as.
+    /// A spring whose joints all swing alike. The parameters go to every joint but
+    /// the tail.
     public init(joints nodes: [GLTFNodeIndex],
                 stiffness: Float? = nil,
                 gravityPower: Float? = nil,
@@ -57,8 +56,7 @@ public struct VRM1Spring: Equatable, Sendable {
 
 /// One node of a ``VRM1Spring``, and how it swings.
 ///
-/// VRM 1.0 states the parameters per joint, so a chain may stiffen towards its root the
-/// way hair does. A nil is left out of the file and read as ``VRMSpringBoneDefaults``.
+/// A nil parameter is left out of the file and read as ``VRMSpringBoneDefaults``.
 public struct VRM1SpringJoint: Equatable, Sendable {
     public var node: GLTFNodeIndex
     /// How strongly the joint returns to the pose it was authored in.

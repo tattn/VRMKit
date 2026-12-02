@@ -5,9 +5,8 @@ import Foundation
 #endif
 import VRMKit
 
-/// One glTF material with what reading it decides: how it shades, how it cuts out or
-/// blends, the queue it draws in, and the UV set and transform its textures read through.
-/// The factors and textures themselves are the glTF material's, or the MToon descriptor's.
+/// One glTF material with what reading it decides. The factors and textures themselves are
+/// the glTF material's, or the MToon descriptor's.
 public struct GLTFMaterialData: Sendable {
     public enum Shading: Sendable {
         /// glTF's metallic-roughness model.
@@ -24,13 +23,11 @@ public struct GLTFMaterialData: Sendable {
     /// As authored, VRM 0.x shader metadata taking priority over the glTF alpha mode as
     /// UniVRM reads it.
     public let alphaMode: GLTF.Material.AlphaMode
-    /// How the material draws: ``alphaMode``, except that a MASK material whose base color
-    /// alpha reaches the cutoff at every texel its triangles sample draws OPAQUE, since a draw
-    /// that may discard forgoes the GPU's rejection of hidden fragments. Telling needs the
-    /// decoded image, so a read that decodes none keeps ``alphaMode``.
+    /// ``alphaMode``, except that a MASK material whose base color alpha reaches the cutoff at
+    /// every texel its triangles sample draws OPAQUE, since a draw that may discard forgoes the
+    /// GPU's rejection of hidden fragments. A read that decodes no image keeps ``alphaMode``.
     public let resolvedAlphaMode: GLTF.Material.AlphaMode
-    /// The queue a blended material draws in: the one VRM 0.x recorded, or the mode's base
-    /// queue moved by MToon's offset. Nil unless blended.
+    /// Nil unless blended.
     public let renderQueue: Int?
     /// The UV set the meshes drawing the material carry: the first UV-accessed texture's.
     /// A mesh carries one UV set, so a texture naming another reads through this one.

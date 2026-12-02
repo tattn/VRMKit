@@ -2,12 +2,8 @@ import SIMDCompat
 import VRMKit
 
 /// A scene graph node the VRM runtimes pose, and the whole of what a renderer
-/// has to provide.
-///
-/// The runtimes read local transforms and write local rotations, and read a
-/// world transform only for what they cannot derive themselves, so swinging a
-/// spring of a hundred joints costs a hundred local reads rather than a hundred
-/// walks up to the root.
+/// has to provide. The runtimes compose world transforms from local ones where they
+/// can, so a long spring costs local reads rather than walks up to the root.
 package protocol VRMRuntimeNode: AnyObject {
     /// This same type. A renderer's node type is not final, and a protocol a
     /// non-final class conforms to cannot name `Self` in a stored position.
@@ -16,9 +12,7 @@ package protocol VRMRuntimeNode: AnyObject {
     var runtimeParent: RuntimeNode? { get }
     var runtimeChildren: [RuntimeNode] { get }
 
-    /// The node's transform in its parent's space.
     var localMatrix: simd_float4x4 { get }
-    /// The rotation of that transform, which the solvers compose on its own.
     var localRotation: simd_quatf { get }
 
     /// Writes the rotation back, leaving the translation and the scale alone.
@@ -45,9 +39,8 @@ extension VRMRuntimeNode {
 
     var worldPosition: SIMD3<Float> { worldMatrix.translation }
 
-    /// This node's world transform composed under an already solved parent one,
-    /// which is what lets a rig walk a chain without asking the renderer where
-    /// each node ended up.
+    /// This node's world transform under an already solved parent one, so a rig walks a
+    /// chain without asking the renderer where each node ended up.
     func worldTransform(under parent: SpringBoneWorldTransform) -> SpringBoneWorldTransform {
         SpringBoneWorldTransform(matrix: parent.matrix * localMatrix,
                                  rotation: parent.rotation * localRotation)

@@ -33,9 +33,8 @@ public enum GLTFSampleAsset: String, CaseIterable, Sendable {
         url.deletingLastPathComponent()
     }
 
-    /// The fixture with its glTF JSON rewritten, so tests can feed the loaders
-    /// malformed or unusual files without shipping extra assets. The result has
-    /// no directory of its own, so load it with ``rootDirectory``.
+    /// The fixture with its glTF JSON rewritten. The result has no directory of its own, so
+    /// load it with ``rootDirectory``.
     public func rewritingJSON(_ modify: (inout [String: JSONValue]) throws -> Void) throws -> Data {
         let data = data
         guard !GLBRewriter.isGLB(data) else {

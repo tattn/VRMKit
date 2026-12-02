@@ -4,31 +4,27 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// What a reference wants with the entry it names, which decides whether the
-/// entry outlives what draws it.
+/// How a reference holds its entry, which decides whether the entry outlives
+/// what draws it.
 enum GLTFReferenceKind {
     /// A scene's `nodes` or a node's `children`: the hierarchy a renderer draws.
     case hierarchy
-    /// Names an entry for itself, the way a skin names its joints, a humanoid its
-    /// bones or a mesh its material.
+    /// Names an entry for itself, like a skin's joints or a mesh's material.
     case plain
-    /// Names a node for what it draws rather than for itself: a VRM 1.0
-    /// expression's morph bind, a first-person annotation, an animation channel's
-    /// target. It goes when the drawing does.
+    /// Names a node for what it draws, like a VRM 1.0 morph bind, a first-person
+    /// annotation or an animation target. It goes when the drawing does.
     case drawnSubject
 }
 
 /// The index to write in place of one the document holds, or nil when what it
-/// named is gone. Reading a document's references is the same walk with a map
-/// that records the index and keeps it.
+/// named is gone.
 typealias GLTFIndexMap = (GLTFArray, Int, GLTFReferenceKind) -> Int?
 
-/// Every index a glTF or VRM document holds into its top-level arrays, written
-/// down once so that merging, pruning and reachability cannot disagree about what
-/// a reference is: teaching this file about an extension teaches all three.
+/// Every index a glTF or VRM document holds into its top-level arrays, in one
+/// place so merging, pruning and reachability agree on what a reference is.
 ///
-/// A buffer view's `buffer` is not here. Both editing paths put every view on the
-/// one buffer a GLB holds, rebasing it by byte offset instead.
+/// A buffer view's `buffer` is not here: both editing paths put every view on
+/// the GLB's single buffer and rebase it by byte offset.
 enum GLTFReferences {
     /// Rewrites the references one entry of `array` holds. A node the scenes no
     /// longer reach is `drawing: false`, and keeps its transform alone.
@@ -66,7 +62,6 @@ enum GLTFReferences {
             node.mapIndex("mesh", to: .meshes, map)
             node.mapIndex("skin", to: .skins, map)
             node.mapIndex("camera", to: .cameras, map)
-            // EXT_mesh_gpu_instancing keeps one accessor per instanced attribute.
             node.withObject("extensions") { extensions in
                 extensions.withObject(GLTFExtension.meshGPUInstancing.rawValue) {
                     $0.withObject("attributes") { $0.mapIndexValues(to: .accessors, map) }
@@ -74,7 +69,6 @@ enum GLTFReferences {
                 extensions.removeEmpty(GLTFExtension.meshGPUInstancing.rawValue, keyedBy: "attributes")
             }
         } else {
-            // Nothing this node hung together outlives the drawing of it.
             for key in ["children", "mesh", "skin", "camera", "weights"] {
                 node.removeValue(forKey: key)
             }
@@ -82,8 +76,7 @@ enum GLTFReferences {
                 $0.removeValue(forKey: GLTFExtension.meshGPUInstancing.rawValue)
             }
         }
-        // A constraint drives this node from another one's transform, which it goes
-        // on doing whether or not either of them is drawn.
+        // A constraint keeps driving this node whether or not either node is drawn.
         node.withObject("extensions") { extensions in
             extensions.withObject(GLTFExtension.nodeConstraint.rawValue) { constraint in
                 constraint.withObject("constraint") { sources in
@@ -210,9 +203,8 @@ enum GLTFReferences {
 
     // MARK: - VRM
 
-    /// Rewrites what the VRM extensions name from the root of a document. A binding
-    /// whose subject is gone goes with it: an expression cannot morph a mesh the
-    /// document no longer holds.
+    /// Rewrites what the root VRM extensions name, dropping any binding whose
+    /// subject is gone.
     static func rewritingRootExtensions(_ extensions: JSONObject, with map: GLTFIndexMap) -> JSONObject {
         var extensions = extensions
         extensions.withObject(GLTFExtension.vrm0.rawValue) { $0 = vrm0($0, map) }
@@ -330,9 +322,8 @@ enum GLTFReferences {
 }
 
 private extension JSONObject {
-    /// One reference, which a negative value says the object holds none of: VRM
-    /// 0.x and UniVRM both write -1 in fields they always write, from a bone
-    /// group's `center` to the attributes a morph target leaves alone.
+    /// A negative value means no reference: VRM 0.x and UniVRM write -1 in fields
+    /// they always write, such as a bone group's `center`.
     mutating func mapIndex(_ key: String,
                            to array: GLTFArray,
                            as kind: GLTFReferenceKind = .plain,
@@ -341,9 +332,8 @@ private extension JSONObject {
         set(key, map(array, index, kind))
     }
 
-    /// A list of references, every element of which names an entry: nothing is
-    /// spelled by leaving the element out, so a negative one is no index at all
-    /// and is passed on for ``GLTFReferences/validateIndices(of:)`` to refuse.
+    /// Every element names an entry, so a negative one is passed on for
+    /// ``GLTFReferences/validateIndices(of:)`` to refuse.
     mutating func mapIndices(_ key: String,
                              to array: GLTFArray,
                              as kind: GLTFReferenceKind = .plain,
@@ -353,8 +343,7 @@ private extension JSONObject {
         set(key, remaining.isEmpty ? nil : .numbers(remaining))
     }
 
-    /// Every value is an index, which is how glTF spells a primitive's
-    /// attributes and a morph target's.
+    /// Every value is an index, as in a primitive's attributes or a morph target.
     mutating func mapIndexValues(to array: GLTFArray, _ map: GLTFIndexMap) {
         for key in Array(keys) {
             mapIndex(key, to: array, map)
@@ -374,8 +363,7 @@ private extension JSONObject {
         return object
     }
 
-    /// The same object, or nil when the entry it names is gone and the binding
-    /// has nothing left to describe.
+    /// The same object, or nil when the entry it names is gone.
     func mappingSurviving(_ key: String,
                           to array: GLTFArray,
                           as kind: GLTFReferenceKind = .plain,
@@ -395,8 +383,7 @@ private extension JSONObject {
         return true
     }
 
-    /// Drops an extension whose only content was references that have gone,
-    /// rather than leave it holding nothing.
+    /// Drops an extension left empty by references that have gone.
     mutating func removeEmpty(_ name: String, keyedBy key: String) {
         guard let carried = object(name), carried[key] == nil else { return }
         removeValue(forKey: name)
@@ -417,12 +404,10 @@ private extension JSONObject {
 // MARK: - Validation
 
 extension GLTFReferences {
-    /// Refuses a document that names an entry it does not hold.
+    /// Refuses a document that names an entry it does not hold, including a
+    /// negative index in a list.
     ///
-    /// Every rewrite maps a reference by index alone, so an out of range one would
-    /// come out of a prune or a merge silently dropped, leaving a document that
-    /// looks repaired rather than one that says what was wrong with it. That
-    /// includes a negative index in a list of references.
+    /// A prune or merge would otherwise drop an out of range reference silently.
     static func validateIndices(of json: JSONObject) throws {
         try validateTopLevelIndices(of: json)
         try validateLocalIndices(of: json)
@@ -453,12 +438,8 @@ extension GLTFReferences {
         }
     }
 
-    /// Refuses a reference into a list one entry holds of its own, which the
-    /// top-level counts say nothing about.
-    ///
-    /// An animation's channels index its own samplers, and ``animation(_:_:)``
-    /// drops a channel naming one that is not there, which would leave a
-    /// document repaired rather than refused.
+    /// Refuses a channel naming a sampler its animation does not hold, which
+    /// ``animation(_:_:)`` would otherwise drop silently.
     private static func validateLocalIndices(of json: JSONObject) throws {
         for (position, animation) in json.objects(.animations).enumerated() {
             let samplers = animation.count("samplers")

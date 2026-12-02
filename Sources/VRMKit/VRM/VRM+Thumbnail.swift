@@ -8,10 +8,8 @@ import Foundation
 #endif
 
 public extension VRM {
-    /// The index of the image the model shows itself by.
-    ///
-    /// The versions keep it in different places: VRM 0.x names a texture that
-    /// reads an image, VRM 1.0 names the image outright.
+    /// The index of the model's thumbnail image, which VRM 0.x names through a
+    /// texture.
     var thumbnailImageIndex: GLTFImageIndex {
         get throws {
             switch self {

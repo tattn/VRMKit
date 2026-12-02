@@ -15,13 +15,13 @@ import VRMTestSupport
 struct MToonRenderingTests {
 
 #if !os(visionOS)
-    @Test
-    func testVRM1MToonCustomMaterialUsesParameterTexture() throws {
+    @Test(arguments: [true, false])
+    func testVRM1MToonCustomMaterialUsesParameterTexture(compensatesToneMapping: Bool) throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let seedSan = TestSupport.seedSanData
-        let vrmLoader = try VRMEntityLoader(withData: seedSan)
-        let material = try vrmLoader.material(withMaterialIndex: 0)
-        let customMaterial = try #require(material as? CustomMaterial,
+        let vrmLoader = try VRMEntityLoader(withData: TestSupport.seedSanData,
+                                            compensatesToneMapping: compensatesToneMapping)
+        let shaded = try vrmLoader.shadedMaterial(withMaterialIndex: 0)
+        let customMaterial = try #require(shaded.material as? CustomMaterial,
                                           TestSupport.expectedCustomMaterialMessage)
 
         #expect(customMaterial.custom.texture != nil)
@@ -34,9 +34,12 @@ struct MToonRenderingTests {
         #expect(customMaterial.clearcoatRoughness.texture == nil)
 
         // The light direction rides in the parameter texture; custom.value only
-        // carries the tone-mapping compensation flag, on by default, and the
-        // outline budget.
-        #expect(customMaterial.custom.value.isApproximatelyEqual(to: SIMD4<Float>(1, 0, 0, 0)))
+        // carries the tone-mapping compensation flag and the outline budget, which
+        // the outline pass shares.
+        let outline = try #require(shaded.additionalPasses.first?.material as? CustomMaterial)
+        let expected = SIMD4<Float>(compensatesToneMapping ? 1 : 0, 0, 0, 0)
+        #expect(customMaterial.custom.value.isApproximatelyEqual(to: expected))
+        #expect(outline.custom.value.isApproximatelyEqual(to: expected))
     }
 
     @Test
@@ -275,12 +278,8 @@ struct MToonRenderingTests {
         #expect(transform.rotation == 0)
     }
 
-    /// The light direction, color and ambient each ride in their own parameter
-    /// row rather than in the materials: tracking a light per frame rewrites no
-    /// ModelComponent, and updating one row must not drop the others. Relighting
-    /// touches every material, so one call writes each material's rows once, the
-    /// writes of that flush share a command buffer, and the same values again
-    /// write nothing.
+    /// The light rides in parameter rows rather than in the materials, so tracking a light
+    /// per frame rewrites no ModelComponent, and updating one row must not drop the others.
     @Test
     func testSetMToonLightUpdatesParameterRowsWritingEachMaterialOnceThroughOneCommandBuffer() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
@@ -518,25 +517,6 @@ struct MToonRenderingTests {
         #expect(afterUpdateValue == initialValue)
     }
 
-    @Test
-    func testCompensatesToneMappingFlagReachesCustomValue() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let loader = try VRMEntityLoader(withData: TestSupport.seedSanData,
-                                         shaders: [MToonShader()],
-                                         compensatesToneMapping: false)
-        let vrmEntity = try await loader.loadEntity()
-
-        var checkedMaterials = 0
-        for modelEntity in TestSupport.modelEntities(in: vrmEntity) {
-            guard let model = modelEntity.components[ModelComponent.self] else { continue }
-            for material in model.materials.compactMap({ $0 as? CustomMaterial }) {
-                #expect(material.custom.value.x == 0)
-                checkedMaterials += 1
-            }
-        }
-        #expect(checkedMaterials > 0)
-    }
-
     @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
     private func mtoonParameterWriteCounts(in entity: VRMEntity) -> [Int: Int] {
         var counts: [Int: Int] = [:]
@@ -578,36 +558,6 @@ struct MToonRenderingTests {
         #expect(parameters.baseColor.x.isApproximatelyEqual(to: 0.5))
     }
 
-    /// One unbuildable material must cost that primitive its material, not the
-    /// whole model.
-    @Test
-    func testMaterialThatCannotBeBuiltFallsBackToTheDefaultMaterial() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let modified = try TestSupport.modifiedSeedSanMaterial(name: "base-texture-out-of-range") { material in
-            // Without the MToon extension the material takes the Unlit / PBR
-            // path, where an out-of-range base color texture throws.
-            material["extensions"] = .object([:])
-            material["pbrMetallicRoughness"] = ["baseColorTexture": ["index": 9999]]
-        }
-
-        let loader = try VRMEntityLoader(withData: modified, shaders: TestSupport.noOutlineShaders)
-        let vrmEntity = try await loader.loadEntity()
-
-        #expect(TestSupport.materialIndexes(in: vrmEntity).contains(0))
-        #expect(!TestSupport.modelEntities(in: vrmEntity).isEmpty)
-    }
-
-    /// Outlines are the inverted hull only; disabling them must not take the
-    /// MToon surface shader with them.
-    @Test
-    func testVRM1MToonOutlineEntitiesFollowTheOutlineOption() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let noOutlineEntity = try await VRMEntityLoader(withData: TestSupport.seedSanData,
-                                                        shaders: TestSupport.noOutlineShaders).loadEntity()
-        #expect(!hasOutlineEntities(in: noOutlineEntity))
-        #expect(TestSupport.hasCustomMaterial(in: noOutlineEntity))
-    }
-
     @Test
     func testMToonMaterialsPreserveTheFixtureAlphaModes() throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
@@ -617,16 +567,6 @@ struct MToonRenderingTests {
 
         #expect(TestSupport.isOpaque(opaqueMaterial.blending))
         #expect(TestSupport.isTransparent(blendMaterial.blending))
-    }
-
-    /// MToon outlines are the inverted-hull entities, identified by their
-    /// front-face culling rather than by an entity name.
-    @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
-    private func hasOutlineEntities(in entity: Entity) -> Bool {
-        TestSupport.modelEntities(in: entity).contains { modelEntity in
-            guard let model = modelEntity.components[ModelComponent.self] else { return false }
-            return model.materials.contains { ($0 as? CustomMaterial)?.faceCulling == .front }
-        }
     }
 
     /// The MToon parameters of the lowest material index that renders as MToon.

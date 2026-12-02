@@ -2,13 +2,11 @@ import SIMDCompat
 import VRMKit
 
 /// Every node transform of one loaded model, held in arrays rather than in a renderer's
-/// scene graph: the runtimes that pose a model (animation, constraints, look-at, spring
-/// bones) read and write it, and skinning reads it.
+/// scene graph, for the runtimes that pose a model and for skinning.
 ///
-/// A renderer's scene graph is then a copy of the pose, kept only where something reads
-/// it: a renderer such as RealityKit costs far more per node written than the arrays do,
-/// since each scene graph write records a change and publishes an event. Writing here also
-/// notes which nodes moved, so nothing has to be told a node was posed.
+/// A renderer's scene graph is only a copy kept where something reads it: a renderer such as
+/// RealityKit costs far more per node written, since each scene graph write records a change
+/// and publishes an event.
 ///
 /// Model space is the space of the model's root, above its scene's root nodes; world space
 /// puts the model where ``rootMatrix`` says it stands.
@@ -94,7 +92,6 @@ public final class GLTFPose {
         handBack(index)
     }
 
-    /// Writes the rotation, leaving the translation and the scale alone.
     public func setLocalRotation(_ rotation: simd_quatf, ofNode index: Int) {
         guard locals[index].rotation != rotation else { return }
         locals[index].rotation = rotation
@@ -116,7 +113,6 @@ public final class GLTFPose {
 
     // MARK: - Model and world space
 
-    /// The node's transform in model space, its parents folded in.
     public func modelMatrix(ofNode index: Int) -> simd_float4x4 {
         resolveModel(index)
         return modelMatrices[index]
@@ -139,13 +135,11 @@ public final class GLTFPose {
         worldMatrix(ofNode: index).translation
     }
 
-    /// Writes the node's rotation so that it faces `rotation` in world space.
     public func setWorldRotation(_ rotation: simd_quatf, ofNode index: Int) {
         let parent = parent(ofNode: index).map { worldRotation(ofNode: $0) } ?? rootRotation
         setLocalRotation(parent.inverse * rotation, ofNode: index)
     }
 
-    /// Writes the node's translation so that it stands at `position` in world space.
     public func setWorldPosition(_ position: SIMD3<Float>, ofNode index: Int) {
         let parent = parent(ofNode: index).map { worldMatrix(ofNode: $0) } ?? rootMatrix
         setLocalTranslation(parent.inverse.multiplyPoint(position), ofNode: index)

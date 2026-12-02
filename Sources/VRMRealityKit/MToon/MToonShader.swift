@@ -7,14 +7,11 @@ import RealityKit
 import VRMKit
 import VRMKitRuntime
 
-/// Renders materials carrying MToon data, either the `VRMC_materials_mtoon`
-/// glTF extension or a VRM 0.x MToon material property, through a
-/// `CustomMaterial` toon shader with a precompiled Metal library.
+/// Renders materials carrying MToon data, from `VRMC_materials_mtoon` or a VRM 0.x
+/// material property, through a `CustomMaterial` toon shader.
 ///
-/// Part of every loader's default shader chain. On visionOS and Mac Catalyst,
-/// which lack `CustomMaterial` or a bundled Metal library, it claims no material,
-/// so the loader's built-in path renders MToon materials as Unlit approximations
-/// instead.
+/// On visionOS and Mac Catalyst, which lack `CustomMaterial` or a bundled Metal library,
+/// it claims no material, so MToon materials render as Unlit approximations.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 public final class MToonShader: GLTFMaterialShader {
@@ -25,27 +22,25 @@ public final class MToonShader: GLTFMaterialShader {
     public enum Source: Sendable {
         /// Only materials authored as MToon. The default.
         case authoredOnly
-        /// Materials authored as MToon keep their authored values, and every
-        /// other material, PBR and Unlit alike, is converted to MToon with
-        /// the given style. The conversion is not part of the VRM specification.
+        /// Also converts every other material, PBR and Unlit alike, to MToon with the
+        /// given style. The conversion is not part of the VRM specification.
         case convertAll(MToonConversionStyle)
 
         /// Converts every material with the default ``MToonConversionStyle``.
         public static var convertAll: Source { .convertAll(MToonConversionStyle()) }
     }
 
-    /// The ``GLTFShadedMaterial/Pass/name`` of the outline pass, so the mesh
-    /// "hair" is outlined by its sibling "hair_mtoonOutline". A material whose MToon
-    /// data draws an outline gets one at load, which
-    /// ``GLTFEntity/setPassEnabled(_:named:forMaterials:)`` hides at runtime.
+    /// The ``GLTFShadedMaterial/Pass/name`` of the outline pass, so the mesh "hair" is
+    /// outlined by its sibling "hair_mtoonOutline". Hide it with
+    /// ``GLTFEntity/setPassEnabled(_:named:forMaterials:)``.
     public static let outlinePassName = "mtoonOutline"
 
     public let source: Source
     /// The Metal functions the material and its outline are drawn with.
     public let functions: MToonShaderFunctions
     /// How many rows each material leaves to the app through ``MToonAnimatableMaterialState/setUserParameter(_:at:)``,
-    /// for its own ``functions`` to read. Each row is four floats in the parameter texture every
-    /// lighting change rewrites, so ask for the rows the functions read.
+    /// for its own ``functions`` to read. Every lighting change rewrites them, so ask only for
+    /// the rows the functions read.
     public let userParameterCount: Int
 
     public init(source: Source = .authoredOnly,
@@ -57,8 +52,6 @@ public final class MToonShader: GLTFMaterialShader {
     }
 
 #if !os(visionOS)
-    /// Everything derived from one MToon material. A non-nil state is what
-    /// "renders as MToon" means.
     private struct MToonState {
         let descriptor: MToonMaterialDescriptor
         let parameters: MToonMaterialParameters
@@ -75,9 +68,8 @@ public final class MToonShader: GLTFMaterialShader {
         MToonShaderLibraryLoader.resourceName != nil ? [Self.extensionName] : []
     }
 
-    /// A rendering the document has ruled out, because a required extension asks
-    /// for more than this renderer draws. It fails the material outright rather
-    /// than falling through to the rest of the chain.
+    /// A required extension asks for more than this renderer draws, which fails the
+    /// material rather than falling through to the rest of the chain.
     struct UnrenderableRequirement: Error, CustomStringConvertible {
         let description: String
     }
@@ -161,9 +153,8 @@ public final class MToonShader: GLTFMaterialShader {
     /// The authored MToon model, or under ``Source/convertAll(_:)`` one synthesized from
     /// the material's standard Unlit / PBR values.
     ///
-    /// A material authored against an unimplemented MToon version is neither, and drops to
-    /// the Unlit approximation the specification names as the fallback, unless the document
-    /// requires the extension.
+    /// A material authored against an unimplemented MToon version drops to the Unlit
+    /// fallback the specification names, unless the document requires the extension.
     private func resolvedDescriptor(for context: GLTFMaterialShaderContext) throws -> MToonMaterialDescriptor? {
         switch try context.mtoonResolution() {
         case .supported(let authored):
@@ -190,10 +181,9 @@ public final class MToonShader: GLTFMaterialShader {
         let mtoon = state.descriptor
         let surface = mtoon.alphaMode == .MASK ? state.functions.cutoutSurface : state.functions.surface
         var material = try sharedCustomMaterial(state, surface: surface, context: context)
-        // MToon needs more textures than CustomMaterial has semantic channels, so the
-        // extra slots ride on unrelated ones. MToon.metal reads them back the same way.
-        // RealityKit hands the shaders the base color in place of the clearcoat and
-        // clearcoat roughness textures, so those two slots carry nothing.
+        // MToon needs more textures than CustomMaterial has semantic channels, so the extra
+        // ones ride on unrelated channels, as MToon.metal reads them. The clearcoat channels
+        // stay empty: RealityKit hands the shaders the base color in their place.
         material.roughness.texture = try mtoonTexture(mtoon, slot: .shade, context: context)
         material.specular.texture = try mtoonTexture(mtoon, slot: .rim, context: context)
         material.metallic.texture = try mtoonTexture(mtoon, slot: .matcap, context: context)
@@ -213,9 +203,8 @@ public final class MToonShader: GLTFMaterialShader {
         return material
     }
 
-    /// What the material and its outline share: the base color both cut out by, the
-    /// packed single-channel maps, blending, depth writes and the parameter rows. The
-    /// maps are the UV animation mask both read, the shading shift and the outline width.
+    /// What the material and its outline share, the ambient-occlusion channel packing the
+    /// shading shift, outline width and UV animation mask maps.
     private func sharedCustomMaterial(_ state: MToonState,
                                       surface: MToonShaderFunctions.Function,
                                       geometry: MToonShaderFunctions.Function? = nil,
@@ -237,9 +226,8 @@ public final class MToonShader: GLTFMaterialShader {
     }
 
     /// MToon.metal applies the UV transform from the parameter rows, so
-    /// `textureCoordinateTransform` is left at identity here. `custom.value` carries what
-    /// is not the material's: x the tone-mapping flag, and w the outline budget, which
-    /// stays 0, read as unbudgeted, until the loader writes the real one per pass entity.
+    /// `textureCoordinateTransform` stays identity. `custom.value.x` is the tone-mapping flag
+    /// and `w` the outline budget, 0 (unbudgeted) until the loader writes one per pass entity.
     private func applyParameters(_ state: MToonState, compensatesToneMapping: Bool, to material: inout CustomMaterial) {
         material.custom.value = SIMD4<Float>(compensatesToneMapping ? 1 : 0, 0, 0, 0)
         material.custom.texture = state.parameterTexture
@@ -266,7 +254,6 @@ public final class MToonShader: GLTFMaterialShader {
         material.writesDepth = mtoon.alphaMode != .BLEND || mtoon.transparentWithZWrite
     }
 
-    /// The descriptor's texture for `slot`, or the slot's neutral fallback.
     private func mtoonTexture(_ descriptor: MToonMaterialDescriptor,
                               slot: MToonTextureSlot,
                               context: GLTFMaterialShaderContext) throws -> CustomMaterial.Texture {
@@ -309,13 +296,10 @@ public final class MToonShader: GLTFMaterialShader {
                                                                  rotation: selected.rotation)
     }
 
-    /// RealityKit gives a material one UV transform and its mesh one UV set, so MToon
-    /// draws all of its textures through the first UV-accessed texture's
-    /// `KHR_texture_transform`, on the UV set the core material selected.
-    ///
-    /// Covers the textures only MToon names, which the loader never sees. A document that
-    /// merely uses the extension renders through the approximation and logs it; one that
-    /// requires it fails the material instead.
+    /// RealityKit gives a material one UV transform and its mesh one UV set, so MToon draws
+    /// every texture through the first UV-accessed texture's `KHR_texture_transform`, on the
+    /// core material's UV set. Covers the textures only MToon names, which the loader never
+    /// sees: a document requiring the extension fails the material instead of approximating.
     private func validateTextureTransformsAreRenderable(_ textures: [MToonMaterialDescriptor.Texture],
                                                         context: GLTFMaterialShaderContext) throws {
         guard context.enforcesRequiredExtension(GLTFExtension.textureTransform.rawValue) else { return }
@@ -412,7 +396,6 @@ public final class MToonAnimatableMaterialState: VRMAnimatableMaterialState {
     private(set) var parameterTexture: MToonParameterTexture?
     /// The rows ``parameterTexture`` holds.
     private var flushedRows: [SIMD4<Float>]?
-    /// Whether ``apply(to:)`` has put ``parameterTexture`` on the materials yet.
     private var isParameterTextureInstalled = false
 
     init(parameters: MToonMaterialParameters) {

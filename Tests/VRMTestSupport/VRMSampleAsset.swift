@@ -18,8 +18,7 @@ public enum VRMSampleAsset: String, CaseIterable, Sendable {
         TestAssetBundle.data(forFixture: "VRM/\(rawValue)")
     }
 
-    /// The fixture with its glTF JSON rewritten, so tests can feed the loaders
-    /// malformed or unusual files without shipping extra assets.
+    /// The fixture with its glTF JSON rewritten.
     public func rewritingJSON(_ modify: (inout [String: JSONValue]) throws -> Void) throws -> Data {
         try GLBRewriter.rewritingJSON(of: data, modify)
     }

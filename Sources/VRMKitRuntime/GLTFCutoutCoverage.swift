@@ -9,16 +9,14 @@ import Foundation
 import SIMDCompat
 import VRMKit
 
-/// Whether a MASK material would ever discard a fragment: the base color alpha at every
-/// texel its triangles sample, against its cutoff.
+/// Whether a MASK material would ever discard a fragment, judged from the base color alpha
+/// at every texel its triangles sample.
 ///
-/// A fragment function that may discard keeps the GPU from rejecting hidden fragments
-/// before shading them (see `mtoonAlpha`), which costs a MASK material a full shading of
-/// everything behind it. Exporters mark whole models MASK while only the hair and lace
-/// carry an alpha below the cutoff, so the skin and clothes of such a model discard
-/// nothing and can draw opaque, keeping the rejection. The triangles are rasterized in
-/// texel space rather than reading the whole image, since an atlas shared with a cut-out
-/// part is transparent outside this material's islands.
+/// A fragment function that may discard keeps the GPU from rejecting hidden fragments before
+/// shading them. Exporters mark whole models MASK while only the hair and lace are cut out,
+/// so the rest can draw opaque. The triangles are rasterized in texel space rather than
+/// reading the whole image, since an atlas shared with a cut-out part is transparent
+/// outside this material's islands.
 package enum GLTFCutoutCoverage {
     /// One image's alpha channel, a byte per texel, rows from the top.
     package struct AlphaPlane: Sendable {
@@ -101,12 +99,11 @@ package enum GLTFCutoutCoverage {
         }
     }
 
-    /// Whether every texel the triangles sample has an alpha of at least `cutoff` once
-    /// `alphaFactor` (the base color factor's alpha) is applied. A triangle's texels are
-    /// those whose centers it covers; `nil` for the plane means the image has no alpha.
+    /// Whether every texel whose center the triangles cover has an alpha of at least `cutoff`
+    /// once `alphaFactor` is applied; a `nil` plane means the image has no alpha.
     ///
-    /// `nil` when nothing can be told: no triangles, or a factor that cuts everything out
-    /// (the material is then authored to vanish, which only the cutout draw honors).
+    /// `nil` when nothing can be told: no triangles, or a factor that cuts everything out,
+    /// which only the cutout draw honors.
     package static func samplesOnlyOpaqueTexels(of plane: AlphaPlane?,
                                                 texcoords: [SIMD2<Float>],
                                                 indices: [UInt32],
@@ -156,10 +153,8 @@ package enum GLTFCutoutCoverage {
         return Int((cutoff / alphaFactor * 255).rounded(.up))
     }
 
-    /// Walks the texels whose centers lie in the triangle, row by row between the edges
-    /// the row crosses, wrapping each into the plane. Walking rows rather than the
-    /// bounding box keeps a long thin triangle, the shape of a hair strip's UVs, to the
-    /// texels it covers.
+    /// Walks the texels whose centers lie in the triangle row by row rather than its bounding
+    /// box, keeping a long thin triangle such as a hair strip to the texels it covers.
     private static func coversOnlyOpaqueTexels(_ plane: AlphaPlane,
                                                _ a: SIMD2<Float>,
                                                _ b: SIMD2<Float>,
@@ -199,7 +194,6 @@ package enum GLTFCutoutCoverage {
         return true
     }
 
-    /// The texel a coordinate lands on under the sampler's wrapping.
     private static func wrapped(_ value: Int, _ extent: Int, _ wrap: GLTF.Sampler.Wrap) -> Int? {
         switch wrap {
         case .REPEAT:

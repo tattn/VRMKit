@@ -1,10 +1,8 @@
 import SIMDCompat
 import VRMKit
 
-/// The `VRMC_node_constraint` constraints of one model, in the order they have to
-/// be applied. The maths is ``VRMNodeConstraintRuntime``; this reads the
-/// constraints off the glTF nodes, orders them so a constraint runs after whatever
-/// drives its source, and poses the nodes each frame.
+/// The `VRMC_node_constraint` constraints of one model, ordered so a constraint runs
+/// after whatever drives its source. The maths is ``VRMNodeConstraintRuntime``.
 package struct NodeConstraintRig<Node: VRMRuntimeNode> where Node.RuntimeNode == Node {
     private struct Binding {
         let targetIndex: Int
@@ -19,8 +17,7 @@ package struct NodeConstraintRig<Node: VRMRuntimeNode> where Node.RuntimeNode ==
 
     package init() {}
 
-    /// The constraints the glTF nodes declare, or none for a VRM 0.x model. `node`
-    /// resolves a glTF node index to the renderer's node.
+    /// The constraints the glTF nodes declare, or none for a VRM 0.x model.
     package static func make(vrm: VRM,
                              gltfNodes: [GLTF.Node],
                              hierarchy: GLTFNodeHierarchy,

@@ -42,11 +42,8 @@ public struct GLTFAnimationTrack: Sendable {
 }
 
 extension GLTFEditableDocument {
-    /// Adds an animation made of `tracks`, and returns its index.
-    ///
-    /// Each track becomes one sampler over two accessors of its own, the times and the
-    /// values, and the channel binding it to its node. A track glTF cannot describe is
-    /// refused and the document left as it was.
+    /// Adds an animation made of `tracks`, one sampler and channel each, and returns its
+    /// index. A track glTF cannot describe is refused and the document left as it was.
     @discardableResult
     public mutating func addAnimation(name: String? = nil,
                                       tracks: [GLTFAnimationTrack]) throws -> GLTFAnimationIndex {

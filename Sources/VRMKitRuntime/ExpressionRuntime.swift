@@ -30,10 +30,9 @@ public struct ExpressionHandle: Hashable, Sendable {
     package let slot: Int
 }
 
-/// Expression weights set by ``ExpressionHandle``, the input a face tracker or other per-frame
-/// driver hands a model in one go. Only the weights set since the last ``reset()`` are applied;
-/// the other expressions keep what they had, such as what the model's gaze sets. Weights clamp to
-/// 0...1 when applied.
+/// Per-frame expression weights set by ``ExpressionHandle``. Only the weights set since the last
+/// ``reset()`` are applied; the other expressions keep what they had. Weights clamp to 0...1 when
+/// applied.
 public struct ExpressionWeights: Equatable, Sendable {
     package private(set) var values: [Float]
     private var isSet: [Bool]
@@ -65,8 +64,7 @@ public struct ExpressionWeights: Equatable, Sendable {
     }
 }
 
-/// What applying needs of one expression besides its clip. Targets are indices into the
-/// runtime's target lists.
+/// Targets are indices into the runtime's target lists.
 private struct ExpressionSlot {
     let overrideGroup: ExpressionOverrideGroup?
     let isBinary: Bool
@@ -75,22 +73,19 @@ private struct ExpressionSlot {
     var transforms: [(target: Int, scaleDelta: SIMD2<Float>, offsetDelta: SIMD2<Float>)] = []
 }
 
-/// A morph target of the mesh a node draws.
 private struct MorphTarget {
     let node: Int
     let index: Int
 }
 
-/// A material colour, with what the material was loaded with, which an expression
-/// moves away from and every inactive expression puts back.
+/// `baseValue` is the loaded colour, which every inactive expression puts back.
 private struct ColorTarget {
     let material: Int
     let type: ExpressionMaterialColorType
     let baseValue: SIMD4<Float>
 }
 
-/// A material's UV transform as loaded. The rotation is not part of a bind, so it
-/// rides along unchanged.
+/// The rotation is not part of a bind, so it rides along unchanged.
 private struct TransformTarget {
     let material: Int
     let baseScale: SIMD2<Float>
@@ -98,19 +93,12 @@ private struct TransformTarget {
     let baseRotation: Float
 }
 
-/// The expression runtime: the clips a model states, the input weights a caller sets,
-/// and the accumulation VRM defines over them, ending in per-target values an
-/// ``ExpressionApplier`` writes out.
-///
-/// Weights accumulate rather than overwrite where expressions overlap on a target, an
-/// active expression may suppress the blink / lookAt / mouth groups, and a value that did
-/// not move since the last apply is not written again.
+/// Accumulates expression clips as VRM defines into per-target values an ``ExpressionApplier``
+/// writes out, skipping values that did not move since the last apply.
 ///
 /// Keys and targets are resolved to indices once at set-up: a face tracker hands over
-/// dozens of weights every frame, and hashing their keys and targets each time cost
-/// more than the accumulation itself.
+/// dozens of weights every frame, and hashing them each time cost more than the accumulation.
 package final class ExpressionRuntime {
-    /// The expressions the model offers, in the order it states them.
     package private(set) var availableExpressions: [ExpressionInfo] = []
 
     /// One per expression, in the order of `availableExpressions`.
@@ -119,7 +107,6 @@ package final class ExpressionRuntime {
     /// The slot each key drives. A custom key spelling a preset drives the preset,
     /// which is how VRM 0.x models predating the presets name theirs.
     private var slotsByKey: [ExpressionKey: Int] = [:]
-    /// Input weight per slot, zero when inactive.
     private var weights: [Float] = []
 
     // Every target any clip drives, once each, so applying the active clips can put
@@ -128,8 +115,7 @@ package final class ExpressionRuntime {
     private var colorTargets: [ColorTarget] = []
     private var transformTargets: [TransformTarget] = []
 
-    // Values last written out, nil until the first write, so a value that did not move
-    // is not written again.
+    // Values last written out, nil until the first write.
     private var appliedMorphWeights: [Float?] = []
     private var appliedColors: [SIMD4<Float>?] = []
     private var appliedTransforms: [SIMD4<Float>?] = []
@@ -143,10 +129,8 @@ package final class ExpressionRuntime {
 
     package init() {}
 
-    /// Hands the runtime the clips the model states, replacing what it had. `morphNodes`
-    /// names the nodes whose mesh a morph bind drives, and `baseColor` and `baseUVTransform`
-    /// what a material draws with before any expression moves it. A bind that will not
-    /// resolve is left out.
+    /// Replaces the clips. `baseColor` and `baseUVTransform` give a material's value before
+    /// any expression moves it. A bind that will not resolve is left out.
     package func setUp(clips statedClips: [VRMExpressionClip],
                        morphNodes: (VRMExpressionClip.MorphBind.Target) -> [Int],
                        baseColor: (Int, ExpressionMaterialColorType) -> SIMD4<Float>?,
@@ -264,8 +248,7 @@ package final class ExpressionRuntime {
         return weights[slot]
     }
 
-    /// Records input weights, reporting whether any actually moved: nothing has
-    /// to be applied when none did.
+    /// Records input weights, reporting whether any moved.
     package func storeWeights(_ values: [ExpressionKey: Float]) -> Bool {
         var changed = false
         for (key, value) in values {
@@ -278,8 +261,6 @@ package final class ExpressionRuntime {
         return changed
     }
 
-    /// Accumulates every active expression and writes what moved through
-    /// `applier`.
     package func apply(with applier: ExpressionApplier) {
         var overrides = ExpressionOverrideStates()
         for (slot, weight) in weights.enumerated() where weight > 0 {

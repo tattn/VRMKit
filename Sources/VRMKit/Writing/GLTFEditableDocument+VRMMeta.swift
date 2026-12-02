@@ -6,13 +6,10 @@ import Foundation
 
 extension GLTFEditableDocument {
 #if canImport(CoreGraphics)
-    /// Replaces the image the model shows itself by, with a PNG or a JPEG. VRM 0.x
-    /// lists a thumbnail as a texture and 1.0 as an image, and this writes whichever
-    /// the document keeps.
+    /// Replaces the model's thumbnail with a PNG or a JPEG.
     ///
-    /// VRM 1.0 requires a square thumbnail, so one that is not square is refused.
-    /// The thumbnail this replaces is left where it is, for ``prune()`` to work out:
-    /// a material may sample the same image.
+    /// A non-square image is refused, as VRM 1.0 requires. The old thumbnail is left
+    /// for ``prune()``, since a material may sample the same image.
     public mutating func setVRMThumbnail(_ image: Data) throws {
         try atomically { document in
             let version = try document.vrmSpecVersion()
@@ -40,11 +37,8 @@ extension GLTFEditableDocument {
     }
 #endif
 
-    /// Sets the name the model goes by, which VRM 0.x calls its title and
-    /// VRM 1.0 its name.
-    ///
-    /// VRM 1.0 requires a name of at least one character, so an empty one is
-    /// refused. VRM 0.x puts no such length on its title.
+    /// Sets the model's name, which VRM 0.x calls its title. An empty name is
+    /// refused, as VRM 1.0 requires one.
     public mutating func setVRMName(_ name: String) throws {
         let version = try vrmSpecVersion()
         if version == .v1 {
@@ -60,11 +54,8 @@ extension GLTFEditableDocument {
         }
     }
 
-    /// Sets who made the model. VRM 1.0 lists its authors one by one; VRM 0.x has
-    /// the single `meta.author` line, so several names are joined into it.
-    ///
-    /// VRM 1.0 requires at least one author, each of at least one character, so an
-    /// empty list or an empty name is refused.
+    /// Sets who made the model; VRM 0.x joins the names into its single `meta.author`.
+    /// An empty list or name is refused, as VRM 1.0 requires.
     public mutating func setVRMAuthors(_ authors: [String]) throws {
         let version = try vrmSpecVersion()
         if version == .v1 {
@@ -82,9 +73,8 @@ extension GLTFEditableDocument {
         }
     }
 
-    /// Writes through to the meta of the VRM extension `version` names, leaving
-    /// every other field of it as it was. A model whose meta is not an object is
-    /// refused rather than given a fresh one in its place.
+    /// Edits the meta of the VRM extension `version` names in place. A meta that is
+    /// not an object is refused rather than replaced.
     private mutating func updateVRMMeta(_ version: VRMSpecVersion, _ body: (inout JSONObject) -> Void) throws {
         try updateRootExtension(version.extensionName) { vrm in
             var meta = try vrm.requiredObject("meta", of: version.extensionName) ?? [:]

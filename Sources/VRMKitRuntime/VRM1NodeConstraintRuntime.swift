@@ -27,13 +27,9 @@ package enum VRMNodeConstraintDescriptor {
         }
     }
 
-    /// The nodes this constraint reads, so that whatever constrains one of them
-    /// is applied first.
-    ///
-    /// A roll or rotation constraint reads nothing but its source's local
-    /// rotation. An aim constraint reads both ends in world space and the
-    /// destination's parent world rotation, so everything above either end moves
-    /// what it sees.
+    /// The nodes this constraint reads, so that whatever constrains one of them is
+    /// applied first. An aim constraint reads both ends and the destination's parent in
+    /// world space, so everything above either end counts.
     package func dependencies(destination: Int, in hierarchy: GLTFNodeHierarchy) -> [Int] {
         switch self {
         case .roll, .rotation:

@@ -2,9 +2,6 @@ import SIMDCompat
 
 /// Synthesizes an ``MToonMaterialDescriptor`` from a standard Unlit / PBR glTF
 /// material, the way ``VRM0MToonProperty`` does from a VRM 0.x property.
-///
-/// One conversion serves both users of it: the renderer toon-shading a model
-/// that carries no MToon data, and the writer saving one with MToon materials.
 public enum StandardMToonConverter {
     public static func convert(material: GLTF.Material,
                                 vrm0Property: VRM0.MaterialProperty? = nil,

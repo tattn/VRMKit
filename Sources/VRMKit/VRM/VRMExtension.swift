@@ -12,8 +12,8 @@ package extension VRM0.MaterialProperty {
     enum Shader: String {
         case mToon = "VRM/MToon"
         case unlitTransparent = "VRM/UnlitTransparent"
-        /// Render the glTF material as it is, which is what a material VRM 0.x
-        /// has nothing of its own to say about is written as.
+        /// Render the glTF material as it is, as written for a material with no
+        /// VRM 0.x settings.
         case gltfShader = "VRM_USE_GLTFSHADER"
     }
 }

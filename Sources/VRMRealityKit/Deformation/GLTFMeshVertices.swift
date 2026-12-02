@@ -3,19 +3,17 @@ import Foundation
 import simd
 import VRMKitRuntime
 
-/// The vertex data a ``GLTFMeshSource`` hands the GPU, laid out from a mesh's geometry.
+/// The vertex data a ``GLTFMeshSource`` hands the GPU.
 ///
-/// Laying it out touches every vertex, which holds up the actor building the entities for
-/// as long as the model is large, so the loader lays it out in its prepare pass instead.
+/// Laying it out touches every vertex, so the loader does it in its prepare pass, off the
+/// actor building the entities.
 struct GLTFMeshVertices: Sendable {
-    /// The rest pose as ``GLTFDeformedVertex`` lays a vertex out, zero where the mesh has no
-    /// normals or tangents: what the kernel deforms from, and what a mesh draws until then.
+    /// The rest pose in ``GLTFDeformedVertex`` layout, zero where the mesh has no normals or
+    /// tangents.
     let rest: [Float]
-    /// Per vertex, x is 1 where the rest tangent, bitangent and normal make a right-handed
-    /// frame and -1 where they make a left-handed one (mirrored UVs). RealityKit hands a
-    /// surface shader the tangent of a right-handed frame, turning it over where the frame is
-    /// left-handed, so MToon turns it back by this sign as glTF's tangent `w` would. Empty for
-    /// a mesh without tangents.
+    /// Per vertex, x is 1 for a right-handed tangent frame and -1 for a left-handed one
+    /// (mirrored UVs); empty without tangents. RealityKit hands a surface shader a
+    /// right-handed tangent, so MToon turns it back by this sign as glTF's tangent `w` would.
     let tangentHandedness: [SIMD2<Float>]
 
     init(_ geometry: GLTFMeshGeometry) {

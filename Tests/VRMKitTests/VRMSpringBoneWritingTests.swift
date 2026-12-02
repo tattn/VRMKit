@@ -40,6 +40,10 @@ struct VRMSpringBoneWritingTests {
             #expect(joint.dragForce == 0.375)
             #expect(joint.hitRadius == 0.03125)
         }
+        // The last joint is only a tail, so nothing but its node is written and reading
+        // fills the rest in.
+        let tail = try #require(springBoneJSON(of: document)[safe: index.rawValue]?.objects("joints").last)
+        #expect(Set(tail.keys) == ["node"])
     }
 
     /// A chain may stiffen towards its root, which is why the parameters are stated per
@@ -57,17 +61,7 @@ struct VRMSpringBoneWritingTests {
 
         let spring = try #require(try vrm1(of: document).springBone?.springs?[index.rawValue])
         #expect(spring.joints.map(\.stiffness) == [1, 0.25, nil])
-    }
-
-    /// Nothing is written for the last joint, which is only a tail, nor for a joint at
-    /// the default: reading fills both in.
-    @Test
-    func testAVRM1SpringWritesNoParameterItDoesNotNeedTo() throws {
-        var document = try GLTFEditableDocument(data: VRMSampleAsset.seedSan.data)
-        let ornament = try document.addOrnamentChain(under: VRMSampleAsset.seedSan.headNode)
-
-        let index = try document.addVRM1SpringBone(VRM1Spring(joints: ornament, stiffness: 0.5))
-
+        // A parameter left to the default is not written, and reading fills it in.
         let joints = try #require(springBoneJSON(of: document)[safe: index.rawValue]).objects("joints")
         #expect(joints.map { Set($0.keys) } == [["node", "stiffness"], ["node", "stiffness"], ["node"]])
     }
@@ -139,13 +133,10 @@ struct VRMSpringBoneWritingTests {
     @Test(arguments: [VRMSampleAsset.aliciaSolid, .seedSan])
     func testAModelThatSwingsNothingYetIsGivenWhatHoldsASpring(asset: VRMSampleAsset) throws {
         let stripped = try asset.rewritingJSON { json in
-            var extensions = json.object("extensions") ?? [:]
-            extensions.removeValue(forKey: "VRMC_springBone")
-            if var vrm0 = extensions.object("VRM") {
-                vrm0.removeValue(forKey: "secondaryAnimation")
-                extensions["VRM"] = .object(vrm0)
+            json.withObject("extensions") { extensions in
+                extensions.removeValue(forKey: "VRMC_springBone")
+                extensions.withObject("VRM") { $0.removeValue(forKey: "secondaryAnimation") }
             }
-            json["extensions"] = .object(extensions)
             json["extensionsUsed"] = .strings(json.strings("extensionsUsed")
                 .filter { $0 != "VRMC_springBone" })
         }
@@ -336,11 +327,9 @@ struct VRMSpringBoneWritingTests {
     @Test(arguments: ["2.0", "1.0-beta"])
     func testASpringIsNotAddedToASpringBoneExtensionOfAnotherVersion(specVersion: String) throws {
         let rewritten = try VRMSampleAsset.seedSan.rewritingJSON { json in
-            var extensions = json.object("extensions") ?? [:]
-            var springBone = extensions.object("VRMC_springBone") ?? [:]
-            springBone["specVersion"] = .string(specVersion)
-            extensions["VRMC_springBone"] = .object(springBone)
-            json["extensions"] = .object(extensions)
+            json.withObject("extensions") { extensions in
+                extensions.withObject("VRMC_springBone") { $0["specVersion"] = .string(specVersion) }
+            }
         }
         var document = try GLTFEditableDocument(data: rewritten)
         let ornament = try document.addOrnamentChain(under: VRMSampleAsset.seedSan.headNode)
@@ -356,15 +345,15 @@ struct VRMSpringBoneWritingTests {
     @Test(arguments: [0, 1, 2])
     func testASpringIsNotAddedToSpringsThatCannotBeRead(damage: Int) throws {
         let broken = try VRMSampleAsset.seedSan.rewritingJSON { json in
-            var extensions = json.object("extensions") ?? [:]
-            var springBone = try #require(extensions.object("VRMC_springBone"))
-            switch damage {
-            case 0: springBone["springs"] = "not an array"
-            case 1: springBone["springs"] = [["joints": [["hitRadius": 0.1]]]]
-            default: springBone["colliderGroups"] = "not an array"
+            json.withObject("extensions") { extensions in
+                extensions.withObject("VRMC_springBone") { springBone in
+                    switch damage {
+                    case 0: springBone["springs"] = "not an array"
+                    case 1: springBone["springs"] = [["joints": [["hitRadius": 0.1]]]]
+                    default: springBone["colliderGroups"] = "not an array"
+                    }
+                }
             }
-            extensions["VRMC_springBone"] = .object(springBone)
-            json["extensions"] = .object(extensions)
         }
         var document = try GLTFEditableDocument(data: broken)
         let ornament = try document.addOrnamentChain(under: VRMSampleAsset.seedSan.headNode)
@@ -380,11 +369,11 @@ struct VRMSpringBoneWritingTests {
     @Test
     func testASpringIsAddedBesideAColliderThisEditNeverReads() throws {
         let odd = try VRMSampleAsset.seedSan.rewritingJSON { json in
-            var extensions = json.object("extensions") ?? [:]
-            var springBone = try #require(extensions.object("VRMC_springBone"))
-            springBone["colliders"] = [["node": 0, "shape": ["cube": ["size": 1]]]]
-            extensions["VRMC_springBone"] = .object(springBone)
-            json["extensions"] = .object(extensions)
+            json.withObject("extensions") { extensions in
+                extensions.withObject("VRMC_springBone") {
+                    $0["colliders"] = [["node": 0, "shape": ["cube": ["size": 1]]]]
+                }
+            }
         }
         var document = try GLTFEditableDocument(data: odd)
         let ornament = try document.addOrnamentChain(under: VRMSampleAsset.seedSan.headNode)
@@ -399,13 +388,11 @@ struct VRMSpringBoneWritingTests {
     @Test
     func testAVRM0GroupIsNotAddedToBoneGroupsThatCannotBeRead() throws {
         let broken = try VRMSampleAsset.aliciaSolid.rewritingJSON { json in
-            var extensions = json.object("extensions") ?? [:]
-            var vrm = try #require(extensions.object("VRM"))
-            var secondary = try #require(vrm.object("secondaryAnimation"))
-            secondary["boneGroups"] = "not an array"
-            vrm["secondaryAnimation"] = .object(secondary)
-            extensions["VRM"] = .object(vrm)
-            json["extensions"] = .object(extensions)
+            json.withObject("extensions") { extensions in
+                extensions.withObject("VRM") { vrm in
+                    vrm.withObject("secondaryAnimation") { $0["boneGroups"] = "not an array" }
+                }
+            }
         }
         var document = try GLTFEditableDocument(data: broken)
         let ornament = try document.addOrnamentChain(under: VRMSampleAsset.aliciaSolid.headNode)

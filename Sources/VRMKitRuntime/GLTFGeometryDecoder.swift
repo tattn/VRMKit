@@ -52,10 +52,8 @@ package struct GLTFPrimitiveBlendShapes: Sendable {
     package var isEmpty: Bool { targets.isEmpty }
 }
 
-/// Turns a glTF primitive into the vertex buffers a renderer draws.
-///
-/// Nothing here touches a renderer, which is what lets a load decode every primitive
-/// of a model at once.
+/// Turns a glTF primitive into vertex buffers without touching a renderer, which is what
+/// lets a load decode every primitive of a model at once.
 package struct GLTFGeometryDecoder: Sendable {
     package let accessors: AccessorReaderCache
     /// Which UV set each material's textures are read from, resolved before the
@@ -220,9 +218,8 @@ package struct GLTFGeometryDecoder: Sendable {
     ///
     /// Only these are read: the deformation kernel skins and morphs every vertex in the
     /// buffer, drawn or not, and orphans are common. A VRM 0.x export shares one vertex
-    /// buffer across the primitives of a mesh, each drawing its own slice of it: the
-    /// `AliciaSolid` fixture holds 80,169 vertices that way for 21,995 drawn. Merged or baked
-    /// exports also leave hidden parts behind as unused vertices.
+    /// buffer across the primitives of a mesh, and merged or baked exports leave hidden
+    /// parts behind.
     ///
     /// - Precondition: every index is below `vertexCount`.
     package static func drawnVertices(renumbering indices: inout [UInt32], vertexCount: Int) -> [UInt32]? {
@@ -239,7 +236,6 @@ package struct GLTFGeometryDecoder: Sendable {
         return drawn
     }
 
-    /// Which UV set a material's textures sample, and whether they agree.
     package struct TexcoordSelection: Sendable {
         package let selected: Int
         package let isMixed: Bool
@@ -316,7 +312,7 @@ package struct GLTFGeometryDecoder: Sendable {
                     "a TRIANGLES primitive needs at least 3 indices, but has \(indices.count)"
                 )
             }
-            // Some exporters leave one or two indices after the last triangle. They make no triangle, so they are dropped as WebGL does.
+            // Trailing indices some exporters leave make no triangle, so they are dropped as WebGL does.
             return indices.count.isMultiple(of: 3) ? indices : Array(indices.prefix(indices.count - indices.count % 3))
         case .TRIANGLE_STRIP:
             guard indices.count >= 3 else {

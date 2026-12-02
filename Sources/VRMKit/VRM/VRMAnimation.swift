@@ -9,10 +9,9 @@ import OSLog
 
 // https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_vrm_animation-1.0
 
-/// A parsed VRM animation (`.vrma`): a glTF asset whose root
-/// `VRMC_vrm_animation` extension maps its nodes to humanoid bones,
-/// expressions and look-at, so its standard glTF animation can be retargeted
-/// onto any VRM model.
+/// A parsed VRM animation (`.vrma`), whose `VRMC_vrm_animation` extension maps
+/// nodes to humanoid bones, expressions and look-at so its glTF animation can be
+/// retargeted onto any VRM model.
 public struct VRMAnimation: Sendable {
     /// The `VRMC_vrm_animation` spec versions this type models: the released
     /// one, and the pre-release the reference implementation still reads.
@@ -29,8 +28,7 @@ public struct VRMAnimation: Sendable {
 
     private static let logger = Logger(subsystem: "com.github.tattn.VRMKit", category: "VRMAnimation")
 
-    /// The underlying glTF document, which carries the animation samplers and
-    /// their binary buffers.
+    /// The underlying glTF document.
     public let document: GLTFDocument
     public let specVersion: String
     public let humanoid: Humanoid?
@@ -38,9 +36,8 @@ public struct VRMAnimation: Sendable {
     public let lookAt: LookAt?
     public let extensions: JSONValue?
     public let extras: JSONValue?
-    /// The length in seconds of the file's first animation, the one a player takes unless
-    /// told otherwise. A pose keyed only at time zero lasts 0, as does a file with no
-    /// animation or no readable keyframes.
+    /// The length in seconds of the first animation, or 0 for a pose keyed only at time
+    /// zero or a file without readable keyframes.
     public let duration: TimeInterval
 
     public init(document: GLTFDocument) throws {
@@ -77,16 +74,14 @@ public struct VRMAnimation: Sendable {
         extras = try vrma.decodeJSONIfPresent(JSONValue.self, forKey: "extras")
     }
 
-    /// Parses in-memory `.vrma` data, sniffing the GLB magic to pick the
-    /// container format. `rootDirectory` is the base directory for external
-    /// resources.
+    /// Parses in-memory `.vrma` data, GLB or glTF JSON. `rootDirectory` is the base
+    /// directory for external resources.
     public init(data: Data, rootDirectory: URL? = nil) throws {
         try self.init(document: GLTFDocument(data: data, rootDirectory: rootDirectory))
     }
 
-    /// Loads a `.vrma` file. External resources resolve relative to the file's
-    /// directory. The file stays mapped as ``GLTFDocument/init(withURL:)`` maps it, so
-    /// replace it rather than rewrite it in place while the animation is loaded.
+    /// Loads a `.vrma` file. The file stays mapped as ``GLTFDocument/init(withURL:)``
+    /// maps it, so replace it rather than rewrite it in place while it is loaded.
     public init(withURL url: URL) throws {
         try self.init(document: GLTFDocument(withURL: url))
     }

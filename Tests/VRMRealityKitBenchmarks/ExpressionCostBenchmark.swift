@@ -36,18 +36,6 @@ struct ExpressionCostBenchmark {
     ]
 
     @Test
-    func inspectExpressions() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let entity = try await VRMEntityLoader(withData: VRMSampleAsset.seedSan.data).loadEntity()
-        let instance = try #require(entity.instance)
-        let available = instance.availableExpressions
-        print("BENCH seedSan expressions: \(available.count)")
-        print("BENCH   presets: \(available.filter(\.key.isPreset).count)"
-              + "  custom: \(available.filter { !$0.key.isPreset }.count)")
-        print("BENCH   names: \(available.map(\.name).joined(separator: ", "))")
-    }
-
-    @Test
     func benchmarkPerFrameWeights() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
         let entity = try await VRMEntityLoader(withData: VRMSampleAsset.seedSan.data).loadEntity()

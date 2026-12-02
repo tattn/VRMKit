@@ -13,19 +13,15 @@ public struct GLTFRestSkeleton: Sendable {
 }
 
 extension GLTFEditableDocument {
-    /// The `VRMC_vrm_animation` version an edit writes.
     static let writableAnimationSpecVersion = VRMAnimation.releasedSpecVersion
 
-    /// Copies the rest skeleton of `vrm` as plain nodes: every humanoid bone and every
-    /// node above one, each with the name and local transform it has in the model, so
-    /// the copy rests exactly where the model does. Meshes, skins and extensions stay
-    /// behind, which is what makes the result an animation's skeleton rather than a
-    /// model.
+    /// Copies the rest skeleton of `vrm` as plain nodes: every humanoid bone and the
+    /// nodes above it, with their names and local transforms, but no meshes, skins or
+    /// extensions.
     ///
-    /// A `.vrma` is authored facing +Z as VRM 1.0 does, so the skeleton of a 0.x model,
-    /// which faces -Z, is turned half a circle about Y at the root node this adds above
-    /// it. The bones' own local transforms are untouched either way, so a rotation read
-    /// off a bone of the model writes straight into a track of the copy.
+    /// A `.vrma` faces +Z like VRM 1.0, so a 0.x model's skeleton is turned half a circle
+    /// about Y at the added root node. The bones' local transforms are untouched, so a
+    /// rotation read off a bone of the model writes straight into a track of the copy.
     @discardableResult
     public mutating func addRestSkeleton(of vrm: VRM) throws -> GLTFRestSkeleton {
         let gltf = vrm.document.gltf
@@ -48,8 +44,7 @@ extension GLTFEditableDocument {
             let root = try document.addNode(name: vrm.name ?? "root",
                                             transform: GLTFNodeTransform(rotation: facing))
             var copied: [Int: GLTFNodeIndex] = [:]
-            // Parents first, in the order the model lists its nodes, so the copy reads
-            // like the model does.
+            // Parents first, in the model's node order.
             func copy(_ index: Int) throws -> GLTFNodeIndex {
                 if let existing = copied[index] { return existing }
                 let parent = try hierarchy.parent(at: index).map(copy) ?? root
@@ -67,12 +62,10 @@ extension GLTFEditableDocument {
         }
     }
 
-    /// Declares the document a VRM animation whose humanoid bones are the nodes given,
-    /// which is what lets a reader retarget its animation onto any VRM. `hips` is the
-    /// one bone the extension cannot go without.
+    /// Declares the document a VRM animation whose humanoid bones are the nodes given.
+    /// `hips` is required.
     ///
-    /// The `VRMC_vrm_animation` extension is added or, when the document carries one,
-    /// its humanoid replaced with every other field of it left as it was.
+    /// Adds `VRMC_vrm_animation`, or replaces only its humanoid when present.
     public mutating func setVRMAnimationHumanoid(_ bones: [HumanoidBone: GLTFNodeIndex]) throws {
         guard bones[.hips] != nil else {
             throw VRMError._invalidArgument("a VRM animation's humanoid needs a hips bone")
@@ -99,9 +92,8 @@ extension GLTFEditableDocument {
     }
 }
 
-/// The nodes a `.vrma` carries its expression weights on, one per expression, keyed
-/// the way `VRMC_vrm_animation` keys them: by VRM 1.0 preset name, and by name for a
-/// custom expression.
+/// The nodes a `.vrma` carries expression weights on, keyed by VRM 1.0 preset name or
+/// custom expression name.
 public struct GLTFExpressionNodes: Sendable {
     public let preset: [String: GLTFNodeIndex]
     public let custom: [String: GLTFNodeIndex]
@@ -113,17 +105,14 @@ public struct GLTFExpressionNodes: Sendable {
 }
 
 extension GLTFEditableDocument {
-    /// Adds a node for each expression named, each named as the expression is and each a
-    /// root of the scene, in the order given with the presets first; a track on a node's
-    /// translation X is what carries the weight. A name in both lists, or an empty one,
-    /// is refused and nothing added.
+    /// Adds a scene root node named after each expression, presets first; a track on its
+    /// translation X carries the weight. An empty or duplicate name is refused and
+    /// nothing is added.
     ///
-    /// The nodes are roots of their own, with nothing above or below them, because a
-    /// reader is free to strip them out of the node list before it builds the skeleton:
-    /// UniVRM drops every scene root but the first and removes the nodes the expression
-    /// channels name, so a node that held them would be left naming nodes that are gone.
-    /// Add them after the skeleton, and write their tracks last and in this order, for
-    /// the same reason.
+    /// The nodes stand alone because UniVRM drops every scene root but the first and
+    /// removes the nodes expression channels name, which would leave a parent naming
+    /// nodes that are gone. For the same reason, add them after the skeleton and write
+    /// their tracks last and in this order.
     public mutating func addExpressionNodes(preset: [String], custom: [String]) throws -> GLTFExpressionNodes {
         try Self.validateExpressionNames(preset: preset, custom: custom)
         return try atomically { document in
@@ -136,12 +125,9 @@ extension GLTFEditableDocument {
         }
     }
 
-    /// Declares the nodes whose translation X carries each expression's weight, which
-    /// is what lets a reader drive the expressions of any VRM from the animation.
+    /// Declares the nodes whose translation X carries each expression's weight.
     ///
-    /// The `expressions` of the `VRMC_vrm_animation` extension are replaced with every
-    /// other field of it left as it was; the extension is added when the document has
-    /// none.
+    /// Adds `VRMC_vrm_animation`, or replaces only its `expressions` when present.
     public mutating func setVRMAnimationExpressions(_ nodes: GLTFExpressionNodes) throws {
         try Self.validateExpressionNames(preset: Array(nodes.preset.keys), custom: Array(nodes.custom.keys))
         for (name, node) in nodes.preset.merging(nodes.custom, uniquingKeysWith: { first, _ in first }) {

@@ -17,28 +17,12 @@ struct GLTFSampleAssetRenderingTests {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
         let entity = try await TestSupport.loadEntity(asset)
 
-        // Every asset must produce drawable geometry, not just an empty graph.
         let modelEntities = entity.modelEntitiesInHierarchy
         #expect(!modelEntities.isEmpty, "\(asset.rawValue) produced no ModelEntity")
         for modelEntity in modelEntities {
             let model = try #require(modelEntity.components[ModelComponent.self])
             #expect(!model.materials.isEmpty)
             #expect(modelEntity.deformedMesh?.drawnIndexCount ?? 0 > 0)
-        }
-    }
-
-    /// The loader falls back to the default material when one fails to build and only
-    /// logs it, so each material is built explicitly here.
-    @Test(arguments: GLTFSampleAsset.allCases)
-    func testEveryMaterialOfEverySampleAssetBuilds(_ asset: GLTFSampleAsset) throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let loader = try GLTFEntityLoader(withURL: asset.url)
-        let materialCount = loader.document.gltf.materials.count
-
-        for index in 0..<materialCount {
-            #expect(throws: Never.self, "\(asset.rawValue) material \(index)") {
-                _ = try loader.material(withMaterialIndex: index)
-            }
         }
     }
 

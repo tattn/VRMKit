@@ -12,9 +12,7 @@ import VRMTestSupport
 @MainActor
 struct MaterialIndicesTests {
 
-    /// The whole graph answers with every rendered material, and a node's
-    /// subtree with exactly the materials its own model entities carry. Indices
-    /// point into one document, so an entity loaded from another one never leaks
+    /// Indices point into one document, so an entity loaded from another one never leaks
     /// its own into the answer, however the graphs are parented.
     @Test
     func testMaterialIndicesFollowTheModelEntitiesOfTheirDocumentUnderTheRoot() async throws {

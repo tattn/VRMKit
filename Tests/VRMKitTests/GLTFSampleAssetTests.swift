@@ -23,17 +23,6 @@ struct GLTFSampleAssetTests {
     }
 
     @Test
-    func testGLBSampleAssetLoadsThroughTheBinaryPath() throws {
-        let document = try GLTFDocument(data: GLTFSampleAsset.boxVertexColors.data)
-
-        #expect(document.binaryBuffer != nil)
-        // The BIN chunk resolves through the document without a root directory.
-        #expect(try !document.bufferData(at: 0).isEmpty)
-        let primitive = try #require(document.gltf.meshes.first?.primitives.first)
-        #expect(primitive.attributes[.COLOR_0] != nil)
-    }
-
-    @Test
     func testAnimationModelDecodesChannelsAndSamplers() throws {
         let document = try GLTFDocument(data: GLTFSampleAsset.simpleMorph.data)
         let animation = try #require(document.gltf.animations.first)

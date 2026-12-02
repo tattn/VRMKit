@@ -6,7 +6,7 @@ import Foundation
 import SIMDCompat
 
 public struct VRM0: Sendable {
-    /// The underlying glTF document, carrying the model's glTF and binary resources.
+    /// The underlying glTF document.
     public let document: GLTFDocument
     public let meta: Meta
     public let version: String?
@@ -22,8 +22,7 @@ public struct VRM0: Sendable {
     }
 
     /// Initialize from an already-loaded document, so deciding a file's version does not
-    /// mean parsing it twice. VRM 0.x leaves every part optional, so whatever a file leaves
-    /// out reads as the defaults rather than failing the load.
+    /// mean parsing it twice. Parts the file leaves out read as defaults.
     public init(document: GLTFDocument) throws {
         self.document = document
 

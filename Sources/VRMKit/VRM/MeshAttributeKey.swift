@@ -7,10 +7,8 @@ import Foundation
 extension GLTF.Mesh.Primitive {
     /// The name a primitive stores one of its vertex attributes under.
     ///
-    /// glTF names attributes rather than numbering them, and an asset may carry
-    /// names beyond the ones drawn here. Keeping the name lets those reach a
-    /// renderer that knows them and survive a rewrite that does not, where a closed
-    /// enum would drop them at decode time.
+    /// Not a closed enum, so attributes not listed here still reach a renderer that
+    /// knows them and survive a rewrite.
     public struct AttributeKey: RawRepresentable, Hashable, Sendable {
         public let rawValue: String
 

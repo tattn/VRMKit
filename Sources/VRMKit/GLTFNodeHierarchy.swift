@@ -73,12 +73,11 @@ package struct GLTFNodeHierarchy {
         return Array(lineage.prefix(through: end))
     }
 
-    /// Rejects the malformed node graphs and skins a loader takes for granted: a cyclic
-    /// hierarchy would recurse forever and a bad joint index would trap.
+    /// Rejects malformed node graphs and skins: a cyclic hierarchy would recurse forever
+    /// and a bad joint index would trap.
     ///
-    /// A node a skin names twice is let through, though glTF has a skin's joints be unique:
-    /// exporters write it, UniVRM loads it, and each entry still carries its own inverse
-    /// bind matrix, so it skins as two joints that move together.
+    /// A node a skin names twice is let through, though glTF requires unique joints:
+    /// UniVRM loads it, and each entry keeps its own inverse bind matrix.
     package static func validatingStructure(of gltf: GLTF) throws -> GLTFNodeHierarchy {
         let nodes = gltf.nodes
         let hierarchy = try GLTFNodeHierarchy(nodes: nodes)

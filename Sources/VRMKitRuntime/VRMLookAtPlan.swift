@@ -1,12 +1,10 @@
 import SIMDCompat
 import VRMKit
 
-/// Where a model looks, read off whichever VRM version states it: the gaze origin, the
-/// curves the gaze angles pass through, and whether the gaze turns bones or weighs
-/// expressions.
-///
-/// VRM 0.x states this on `firstPerson` and VRM 1.0 on `lookAt`. They differ only in that
-/// a 0.x map carries a Unity animation curve where a 1.0 map is a straight line.
+/// Where a model looks, read off VRM 0.x `firstPerson` or VRM 1.0 `lookAt`: the gaze
+/// origin, the curves the gaze angles pass through, and whether the gaze turns bones or
+/// weighs expressions. A 0.x map carries a Unity animation curve where a 1.0 map is a
+/// straight line.
 package struct VRMLookAtPlan: Sendable {
     /// What a gaze moves, the maps stating degrees of eye rotation or expression weights.
     package enum Applier: Sendable {
@@ -134,8 +132,7 @@ package extension VRMLookAtPlan {
         }
 
         /// What the model does for a gaze `degrees` off its forward. Both sides are
-        /// unsigned: which way the gaze goes is what picked this map, so the caller
-        /// carries the direction.
+        /// unsigned; the caller carries the direction.
         package func map(_ degrees: Float) -> Float {
             guard inputMaxValue > 0 else { return 0 }
             let input = (degrees / inputMaxValue).clamped(to: 0...1)

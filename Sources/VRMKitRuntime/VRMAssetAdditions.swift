@@ -1,11 +1,8 @@
 import SIMDCompat
 import VRMKit
 
-/// What a caller adds to a VRM as it is read: morph targets of its own on the meshes, and
-/// expressions driving them, such as a variant of an expression the model states.
-///
-/// What is added is part of the asset, so every renderer and instance built from it draws
-/// and drives it as it does what the model states.
+/// Morph targets and expressions driving them that a caller adds to a VRM as it is read,
+/// which every renderer and instance built from the asset treats as the model's own.
 public struct VRMAssetAdditions: Sendable {
     /// The expressions the model offers after the ones it states. One sharing a key with a
     /// stated one replaces it. A morph bind reaches the added targets of a mesh at the

@@ -10,12 +10,10 @@ enum MToonShaderLibraryLoaderError: Error {
     case functionMissing(String)
 }
 
-/// Loads the precompiled platform-specific MToon Metal library bundled as a
-/// package resource.
+/// Loads the bundled MToon metallib for the platform.
 ///
-/// The metallibs are built offline by scripts/build-mtoon-metallibs.sh so that
-/// nothing depends on the consumer's build system compiling the package's
-/// .metal source, which `swift build` does not support.
+/// The metallibs are built offline by scripts/build-mtoon-metallibs.sh because
+/// `swift build` does not compile .metal sources.
 @MainActor
 enum MToonShaderLibraryLoader {
     static var resourceName: String? {
@@ -34,8 +32,7 @@ enum MToonShaderLibraryLoader {
 
     static var resourceBundle: Bundle { .module }
 
-    // Both success and failure are cached so repeated material creation does
-    // not recreate Metal devices or re-attempt a load that cannot succeed.
+    // A failure is cached too, so a load that cannot succeed is not retried per material.
     private static var cachedResult: Result<MTLLibrary, Error>?
 
     static func loadDefault() throws -> MTLLibrary {

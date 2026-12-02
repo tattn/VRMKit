@@ -5,8 +5,7 @@ import Foundation
 #endif
 
 /// A parsed glTF asset together with the context its binary resources resolve
-/// against: the GLB BIN chunk, external files and data URIs. They stay resolvable
-/// after loading, for lazily decoded animation accessors among others.
+/// against, kept so accessors can be decoded lazily after loading.
 public final class GLTFDocument: Sendable {
     public let gltf: GLTF
     /// GLB BIN chunk (chunk 1), when the document came from a GLB container.
@@ -17,9 +16,8 @@ public final class GLTFDocument: Sendable {
     /// model survives a rewrite.
     package let jsonRoot: JSONObject
 
-    /// Decoded buffers, keyed by buffer index: resolving one re-reads an external file or
-    /// base64-decodes a whole data URI. Buffer views are not cached, since that would hold
-    /// the file's bytes a second time.
+    /// Decoded buffers by index, since resolving one re-reads a file or decodes a whole
+    /// data URI. Buffer views are not cached, which would hold the bytes a second time.
     private let buffers = Locked<[Int: Data]>([:])
 
     package init(gltf: GLTF, binaryBuffer: Data?, rootDirectory: URL?, jsonRoot: JSONObject) {
@@ -57,13 +55,10 @@ public final class GLTFDocument: Sendable {
 
     /// Loads a `.glb` / `.gltf` file. External resources resolve relative to its directory.
     ///
-    /// The file and the external buffers it names are mapped rather than read into memory, and
-    /// stay mapped as long as the document lives, so a model costs only the pages its load
-    /// touches. While a document is loaded from it, replace such a file by writing a new one and
-    /// renaming it over the old (`Data.write(to:options: .atomic)`), never by rewriting it in
-    /// place: the document would read the new bytes, or crash on a page a truncation removed.
-    /// Read the file into a `Data` and pass it to ``init(data:rootDirectory:)`` to hold a copy
-    /// instead.
+    /// The file and its external buffers stay mapped while the document lives. Replace such
+    /// a file atomically (`Data.write(to:options: .atomic)`) rather than rewriting it in
+    /// place, which can crash on a truncated page. Pass a `Data` to
+    /// ``init(data:rootDirectory:)`` to hold a copy instead.
     public convenience init(withURL url: URL) throws {
         try self.init(data: try Data(mappingFileAt: url), rootDirectory: url.deletingLastPathComponent())
     }

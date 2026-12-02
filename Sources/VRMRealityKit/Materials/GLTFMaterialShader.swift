@@ -10,20 +10,18 @@ import VRMKitRuntime
 /// shader claims render through the loader's built-in Unlit / PBR path, which
 /// implements the glTF core specification and cannot be removed.
 ///
-/// A shader replaces material construction only: the mesh it draws is the one
-/// the loader builds from the core glTF material, so a shader cannot ask for
-/// vertex data the core material does not.
+/// A shader replaces material construction only: the mesh is built from the core
+/// glTF material, so a shader cannot ask for vertex data the core material does not.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 public protocol GLTFMaterialShader: AnyObject {
-    /// The materials this shader builds for the context's material, or nil to
-    /// pass it on to the next shader in the chain and, past the last one, to the
-    /// built-in Unlit / PBR path.
+    /// The materials this shader builds for the context's material, or nil to pass it
+    /// on to the next shader.
     ///
     /// A thrown error fails the material instead of falling through: a plain glTF load
-    /// fails with it, while a VRM draws the material with the default material in its
-    /// place. A shader that can degrade gracefully should catch its own errors and
-    /// return nil, unless the document lists its extension in `extensionsRequired`.
+    /// fails, while a VRM draws the default material in its place. A shader that can
+    /// degrade should return nil instead, unless the document lists its extension in
+    /// `extensionsRequired`.
     func makeMaterial(for context: GLTFMaterialShaderContext) throws -> GLTFShadedMaterial?
 
     /// glTF extensions this shader implements, merged into the loader's
@@ -45,13 +43,11 @@ public struct GLTFShadedMaterial {
     /// entity sharing the mesh, such as MToon's inverted-hull outline.
     public struct Pass {
         public var material: any Material
-        /// Appended to the mesh's name to name the pass entity: pass "glow" of
-        /// the mesh "mesh_0" is drawn by "mesh_0_glow". Names share one space
-        /// across the whole shader chain, so pick one unlikely to collide.
+        /// Appended to the mesh's name to name the pass entity, as "mesh_0_glow". Names
+        /// share one space across the shader chain, so pick one unlikely to collide.
         public var name: String
-        /// Whether the pass entity starts enabled. A pass built only to be shown
-        /// later issues no draw call while it stays disabled, though its entity
-        /// and its runtime bindings are built and updated regardless.
+        /// A disabled pass issues no draw call, though its entity and runtime bindings
+        /// are still built and updated.
         public var isInitiallyEnabled: Bool
         /// Set by a pass whose geometry modifier pushes vertices outside the
         /// mesh's bounding box, which RealityKit culls by. The loader widens that
@@ -70,17 +66,15 @@ public struct GLTFShadedMaterial {
     public var material: any Material
     /// Extra passes, added to the scene before the main model entity.
     public var additionalPasses: [Pass]
-    /// Where a blended material draws among the other blended materials of its
-    /// mesh, on Unity's render-queue scale where lower draws first: what VRM 0.x
-    /// records per material, or MToon's base queue plus `renderQueueOffsetNumber`.
-    /// Nil for a material that is not blended, which the depth buffer orders.
+    /// Where a blended material draws among the blended materials of its mesh, on
+    /// Unity's render-queue scale where lower draws first; nil for a non-blended
+    /// material, which the depth buffer orders.
     /// ``GLTFMaterialShaderContext/renderQueue(alphaMode:transparentWithZWrite:offset:)``
     /// derives it.
     public var renderQueue: Int?
     /// Lets the `materialColorBind` and `textureTransformBind` of VRM expressions
-    /// drive this material the way MToon does. Called once per material per loaded
-    /// entity graph. Anything the state does not claim falls back to mutating
-    /// the RealityKit material properties directly.
+    /// drive this material. Called once per material per loaded entity graph; what
+    /// the state does not claim falls back to the RealityKit material properties.
     public var makeAnimatableState: (@MainActor () -> any VRMAnimatableMaterialState)?
 
     public init(material: any Material,
@@ -99,14 +93,12 @@ public struct GLTFShadedMaterial {
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 public struct GLTFMaterialShaderContext {
-    /// The load the material is being built for. The service methods below go through
-    /// the loader's caches, so shaders share decoded textures with the built-in paths.
+    /// The service methods go through its caches, so shaders share decoded textures with
+    /// the built-in paths.
     let builder: GLTFSceneBuilder
     /// Index of ``material`` in the document's `materials`.
     public let materialIndex: Int
     public let material: GLTF.Material
-    /// The VRM 0.x Unity material property describing ``material``, when the
-    /// document is a VRM 0.x model.
     let vrm0MaterialProperty: VRM0.MaterialProperty?
 
     /// The document being loaded, the escape hatch for anything the services
@@ -116,11 +108,10 @@ public struct GLTFMaterialShaderContext {
     /// See ``GLTFEntityLoader/compensatesToneMapping``.
     public var compensatesToneMapping: Bool { builder.resources.compensatesToneMapping }
 
-    /// How ``material`` cuts out or blends, with the VRM 0.x shader metadata
-    /// taking priority over the glTF alpha mode as UniVRM reads it. A MASK material
-    /// whose base color alpha reaches the cutoff at every texel it samples is `.OPAQUE`:
-    /// the cutout draw would discard nothing of it, and a draw that may discard forgoes
-    /// the GPU's rejection of hidden fragments (``GLTFCutoutCoverage``).
+    /// How ``material`` cuts out or blends, with the VRM 0.x shader metadata taking
+    /// priority over the glTF alpha mode as UniVRM reads it. A MASK material that would
+    /// discard nothing resolves to `.OPAQUE`, since a draw that may discard forgoes the
+    /// GPU's rejection of hidden fragments (``GLTFCutoutCoverage``).
     public var resolvedAlphaMode: GLTF.Material.AlphaMode {
         let authored = authoredAlphaMode
         guard authored == .MASK, builder.drawsCutoutOpaque(materialIndex: materialIndex) else { return authored }
@@ -144,10 +135,9 @@ public struct GLTFMaterialShaderContext {
                                      offset: offset)
     }
 
-    /// The ``GLTFShadedMaterial/renderQueue`` of ``material`` drawn as authored,
-    /// whichever shader draws it: the queue its MToon data places it at, or the
-    /// plain one of ``resolvedAlphaMode``. A platform that renders MToon through
-    /// the Unlit approximation still draws the model in its authored order.
+    /// The ``GLTFShadedMaterial/renderQueue`` of ``material`` as its MToon data or
+    /// ``resolvedAlphaMode`` places it, whichever shader draws it, so a platform drawing
+    /// MToon as Unlit keeps the authored order.
     public func resolvedRenderQueue() throws -> Int? {
         let descriptor = try mtoonResolution().descriptor
         return renderQueue(alphaMode: resolvedAlphaMode,
@@ -182,7 +172,6 @@ public struct GLTFMaterialShaderContext {
     }
 
     /// Logs a limitation warning once per loader, deduplicated by `key`.
-    /// The message is only built the first time.
     public func logOnce(_ key: String, _ message: @autoclosure () -> String) {
         builder.resources.logOnce(key, message())
     }

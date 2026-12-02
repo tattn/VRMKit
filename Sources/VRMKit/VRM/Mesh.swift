@@ -86,9 +86,8 @@ extension GLTF {
 package extension GLTF.Mesh {
     /// The morph targets each POSITION accessor of this mesh is morphed by.
     ///
-    /// Some VRM meshes split their primitives by indices while sharing one
-    /// POSITION accessor, and only one of those primitives carries the morph
-    /// targets: the rest morph with it.
+    /// Some VRM meshes share one POSITION accessor across primitives and only one
+    /// of them carries the morph targets.
     func morphTargetsByPositionAccessor() -> [Int: [[Primitive.AttributeKey: Int]]] {
         var shared: [Int: [[Primitive.AttributeKey: Int]]] = [:]
         for primitive in primitives {

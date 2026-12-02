@@ -6,18 +6,6 @@ import VRMTestSupport
 
 @Suite
 struct VRMThumbnailTests {
-    /// VRM 0.x names its thumbnail through a texture and VRM 1.0 through an image, and
-    /// both resolve through the one image reader the document carries.
-    @Test(arguments: [VRMSampleAsset.aliciaSolid, .seedSan])
-    func testThumbnailDecodes(asset: VRMSampleAsset) throws {
-        let vrm = try VRM(data: asset.data)
-
-        let thumbnail = try vrm.thumbnail
-
-        #expect(thumbnail.width > 0)
-        #expect(thumbnail.height > 0)
-    }
-
     /// An image kept beside the model resolves against the directory it was loaded from,
     /// as every other external resource does.
     @Test

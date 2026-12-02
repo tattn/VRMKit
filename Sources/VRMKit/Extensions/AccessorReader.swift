@@ -5,12 +5,8 @@ import Foundation
 #endif
 import SIMDCompat
 
-/// One glTF accessor read element by element where its buffer view holds it.
-///
-/// Nothing is copied out of the buffer: an element is found by stepping over the view's
-/// stride, or among the sparse values when a substitution names it. A read costs only the
-/// elements it asks for, so a primitive drawing part of a vertex buffer it shares with
-/// others reads just its own vertices.
+/// One glTF accessor read in place, element by element, without copying out of the
+/// buffer, so a primitive sharing a vertex buffer reads just its own vertices.
 package struct AccessorReader: Sendable {
     package let accessor: GLTF.Accessor
     /// Where the elements are read from: the buffer view, or for an accessor without one, a
@@ -55,10 +51,8 @@ package struct AccessorReader: Sendable {
         }
     }
 
-    /// The most an accessor with no bufferView may zero-fill. Nothing in the document bounds
-    /// the `count` such an accessor declares, and reading one decodes that many zeros into an
-    /// array. 64 MiB is a million vertices of position and normal, far above what a real
-    /// asset zero-fills.
+    /// The most an accessor with no bufferView may zero-fill, since nothing bounds the
+    /// `count` it declares. 64 MiB is a million vertices of position and normal.
     package static let maximumZeroFilledByteCount = 1 << 26
 
     private static func validateZeroFilled(count: Int, elementSize: Int) throws {
@@ -111,8 +105,7 @@ package struct AccessorReader: Sendable {
     }
 
     /// Builds one value per element at `sources`, or per element in order when it is nil.
-    /// `make` receives a reader for the element's components as floats, decoding normalized
-    /// integer storage.
+    /// `make` reads the components as floats, decoding normalized integers.
     ///
     /// - Precondition: every source is below ``count``.
     package func floatElements<Element>(_ type: GLTF.Accessor.`Type`,
@@ -173,8 +166,8 @@ package struct AccessorReader: Sendable {
         }
     }
 
-    /// Writes the components of the elements at `sources`, or of every element in order when
-    /// it is nil, one after another as floats from `destination` on.
+    /// Writes the components of the elements at `sources`, or of every element when it is
+    /// nil, as consecutive floats from `destination` on.
     ///
     /// - Precondition: `destination` has room for them, and every source is below ``count``.
     package func writeFloatComponents(at sources: [UInt32]?, to destination: UnsafeMutablePointer<Float>) {
@@ -391,11 +384,8 @@ private struct SparseSubstitution: Sendable {
     }
 }
 
-/// Accessors resolved once and reused: resolving one checks its layout and its sparse
-/// indices, which readers sharing the accessor then skip.
-///
-/// Owned by whatever needs the decoded geometry. Locked because a load decodes
-/// primitives in parallel.
+/// Accessors resolved once, so readers sharing one skip re-checking its layout and
+/// sparse indices. Locked because a load decodes primitives in parallel.
 package final class AccessorReaderCache: Sendable {
     private let document: GLTFDocument
     private let readers = Locked<[Int: AccessorReader]>([:])
@@ -429,9 +419,9 @@ package final class AccessorReaderCache: Sendable {
         return times
     }
 
-    /// The animation's length: the last keyframe time any of its samplers holds. Read
-    /// from the times themselves rather than the accessor's `max`, which a file may
-    /// leave out or disagree with. A sampler whose times cannot be read counts for nothing.
+    /// The last keyframe time any of its samplers holds, read from the times rather than
+    /// the accessor's `max`, which a file may omit or get wrong. Unreadable samplers are
+    /// skipped.
     package func duration(of animation: GLTF.Animation) -> TimeInterval {
         var duration: Float = 0
         for input in Set(animation.samplers.map(\.input)) {

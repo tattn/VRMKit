@@ -8,10 +8,8 @@ extension GLTFEditableDocument {
     /// Appends the default scene of `source` under `parentNode`, wrapped in one
     /// container node, and returns that container's index.
     ///
-    /// Only what the chosen scene draws is copied, and nothing already in the target moves,
-    /// so the extensions that make it a VRM keep pointing at what they used to. The source's
-    /// own VRM extensions are not copied: this composes props and clothing onto an avatar,
-    /// not avatars onto each other.
+    /// Only what the scene draws is copied and nothing in the target moves, so the target's
+    /// VRM extensions stay valid. The source's own VRM extensions are not copied.
     @discardableResult
     public mutating func append(_ source: GLTFDocument,
                        under parentNode: GLTFNodeIndex,
@@ -22,8 +20,7 @@ extension GLTFEditableDocument {
                                  name: name, transform: transform, materials: materials))
     }
 
-    /// Appends the scene at `sceneIndex` of `source`, for a document that names
-    /// no default one or whose default one is not the scene wanted.
+    /// Appends the scene at `sceneIndex` of `source` instead of its default scene.
     @discardableResult
     public mutating func append(_ source: GLTFDocument,
                        sceneAt sceneIndex: GLTFSceneIndex,
@@ -72,8 +69,6 @@ extension GLTFEditableDocument {
         }
     }
 
-    /// The source scene to copy: the one asked for, or the default one the
-    /// document names.
     private static func sceneIndex(of sourceJSON: JSONObject, sceneAt sceneIndex: Int?) throws -> Int {
         guard let index = sceneIndex else {
             return try GLTFEditableDocument.defaultSceneIndex(of: sourceJSON, of: "source")
@@ -87,9 +82,8 @@ extension GLTFEditableDocument {
         return index
     }
 
-    /// The source cut down to the one scene being appended, with its resources pulled into
-    /// a single buffer the way the target's already are. What makes it an avatar is dropped
-    /// first, so pruning does not hold on to every node a humanoid names.
+    /// The source cut down to the one scene in a single buffer. VRM extensions are dropped
+    /// first so pruning does not keep every node a humanoid names.
     private static func trimming(_ source: GLTFDocument, toSceneAt index: Int) throws -> GLTFEditableDocument {
         var trimmed = try GLTFEditableDocument(document: source)
         trimmed.json.setObjects([trimmed.json.objects(.scenes)[index]], for: .scenes)
@@ -103,9 +97,8 @@ extension GLTFEditableDocument {
         return trimmed
     }
 
-    /// A merge rebases every index it carries over, so it may only carry over
-    /// extensions whose shape it knows. An unknown one is refused, since one
-    /// holding indices would come out silently pointing at the wrong thing.
+    /// A merge rebases every index it carries over, so an unknown extension is
+    /// refused rather than left pointing at the wrong entries.
     private static func validateAppendable(_ sourceJSON: JSONObject) throws {
         // VRM 0.x keeps a material's MToon settings in the root extension, so
         // copying the nodes alone would strip their shading.
@@ -123,9 +116,8 @@ extension GLTFEditableDocument {
                 + "whose contents this merge cannot carry over"
             )
         }
-        // Read for the extensions it carries as well as the ones it declares: an
-        // undeclared one would come over with its indices still pointing into the
-        // source's own arrays.
+        // Carried extensions count too: an undeclared one would keep indices into
+        // the source's arrays.
         let unsupported = sourceJSON.carriedExtensions()
             .subtracting(GLTFExtension.mergeable)
             .subtracting(GLTFExtension.vrmRoot)
@@ -138,9 +130,8 @@ extension GLTFEditableDocument {
     }
 }
 
-/// Copies one glTF document into another, rebasing every index it carries over onto the
-/// end of the target's arrays. The source arrives as a single buffer with every resource
-/// in it, so what is left to move is indices and one byte offset.
+/// Copies one glTF document onto the end of another's arrays. The source is a single
+/// buffer, so only indices and one byte offset move.
 private struct GLTFMerger {
     let source: GLTFEditableDocument
 
@@ -193,11 +184,10 @@ private struct GLTFMerger {
         .bufferViews, .accessors, .samplers, .images, .textures, .materials, .meshes, .skins, .cameras, .nodes,
     ]
 
-    /// How far every index into `array` moves.
     private mutating func offset(of array: GLTFArray) -> Int { base[array] ?? 0 }
 
-    /// Every source entry of `array`, with each index it holds moved to the end
-    /// of the target's arrays. ``GLTFReferences`` decides what counts as an index.
+    /// Every source entry of `array` with each index it holds moved past the
+    /// target's entries.
     private mutating func rebased(_ array: GLTFArray) -> [JSONObject] {
         let base = base
         return sourceJSON.objects(array).map { entry in

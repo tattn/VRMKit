@@ -20,15 +20,13 @@ package extension JSONObject {
     func objects(_ key: String) -> [JSONObject] { self[key]?.arrayValue?.compactMap(\.objectValue) ?? [] }
 
     /// The object at `index` of the array at `key`, nil where that element is missing or
-    /// not an object. Indexed as the array stands, where ``objects(_:)`` skips the elements
-    /// that are not objects and so shifts the ones after them.
+    /// not an object. Unlike ``objects(_:)``, skipped elements do not shift the index.
     func object(at index: Int, in key: String) -> JSONObject? {
         self[key]?.arrayValue?[safe: index]?.objectValue
     }
 
     /// The object at `key`, nil where the document holds none. One that is not an
-    /// object is refused rather than read as absent. `subject` names what holds the
-    /// key, for the message.
+    /// object is refused rather than read as absent.
     func requiredObject(_ key: String, of subject: String) throws -> JSONObject? {
         guard let value = self[key] else { return nil }
         return try value.objectValue ??? ._dataInconsistent("\(subject).\(key) is not a JSON object")
@@ -174,10 +172,9 @@ package extension JSONObject {
         return try body(&elements)
     }
 
-    /// Points a buffer view, or the meshopt slice shaped like one, at the one
-    /// buffer a GLB has, `offsets` saying where each source buffer landed in it. A
-    /// view already on it keeps the offset it had, and one naming a buffer the
-    /// document does not hold is refused.
+    /// Points a buffer view, or the meshopt slice shaped like one, at the GLB's single
+    /// buffer, `offsets` saying where each source buffer landed in it. A view naming a
+    /// buffer the document does not hold is refused.
     mutating func rebaseOntoSingleBuffer(offsets: [Int]) throws {
         let buffer = self["buffer"] == nil
             ? 0

@@ -10,7 +10,7 @@ public struct VRM1: Sendable {
         specVersion == "1.0" || specVersion == "1.0-beta"
     }
 
-    /// The underlying glTF document, carrying the model's glTF and binary resources.
+    /// The underlying glTF document.
     public let document: GLTFDocument
     public let specVersion: String
     public let meta: Meta
@@ -106,10 +106,8 @@ public extension VRM1 {
         public let extensions: JSONValue?
         public let extras: JSONValue?
 
-        /// The nodes the rig maps its bones to.
-        ///
-        /// VRM 1.0 gives every bone its own JSON property, decoded into one dictionary so
-        /// both versions read as the same shape. An undefined property is ignored.
+        /// The nodes the rig maps its bones to, decoded from VRM 1.0's per-bone properties
+        /// into one dictionary so both versions read the same. Unknown bones are ignored.
         public struct HumanBones: Decodable, Sendable {
             public let bones: [HumanoidBone: HumanBone]
 

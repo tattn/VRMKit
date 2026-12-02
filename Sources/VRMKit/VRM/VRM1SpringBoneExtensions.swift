@@ -9,10 +9,9 @@ import SIMDCompat
 // `extensions` the base types keep as written, so they are read on demand.
 
 extension VRM1.SpringBone.Collider {
-    /// The shape `VRMC_springBone_extended_collider` gives the collider. When there is
-    /// one it replaces ``shape``, which is then only the fallback for readers without
-    /// the extension. Nil when the collider carries none, or one in a version this type
-    /// does not model.
+    /// The shape `VRMC_springBone_extended_collider` gives the collider, replacing
+    /// ``shape``, which is then only a fallback. Nil when the collider carries none, or
+    /// one in a version this type does not model.
     package func extendedShape() throws -> ExtendedShape? {
         guard let value = extensions?.dictionaryValue[GLTFExtension.springBoneExtendedCollider.rawValue] else {
             return nil
@@ -86,8 +85,8 @@ extension VRM1.SpringBone.Collider {
 
 extension VRM1.SpringBone.Spring.Joint {
     /// The range `VRMC_springBone_limit` keeps the joint's swing in, or nil when the
-    /// joint carries none, or one in a version this type does not model. The spec has
-    /// a spring's last joint ignore it, since that joint is only a tail.
+    /// joint carries none, or one in a version this type does not model. A spring's
+    /// tail joint ignores it.
     package func limit() throws -> Limit? {
         guard let value = extensions?.dictionaryValue[GLTFExtension.springBoneLimit.rawValue] else {
             return nil

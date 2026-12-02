@@ -16,11 +16,9 @@ import VRMTestSupport
 ///
 ///     VRMKIT_BENCH=1 swift test -c release --filter MToonRenderBenchmark
 ///
-/// `updateAndRender`'s `onComplete` returns once the frame is encoded, not once
-/// the GPU has drawn it, so timing around it measures the CPU alone. The frames
-/// here are timed by the shared event `actionsAfterRender` signals, and a few
-/// are kept in flight so the GPU stays fed: the wall time of N frames divided by
-/// N is then the GPU's frame time.
+/// `updateAndRender`'s `onComplete` fires once the frame is encoded, not drawn, so the
+/// frames are timed by the shared event `actionsAfterRender` signals, with a few kept in
+/// flight to feed the GPU: the wall time of N frames divided by N is the GPU's frame time.
 /// Run this suite on its own, as the command above does: anything running beside a
 /// timed loop shows up in its numbers, and suites run in parallel with each other.
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["VRMKIT_BENCH"] == "1"), .serialized)

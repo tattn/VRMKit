@@ -29,11 +29,10 @@ package extension Data {
         }
     }
 
-    /// A file's bytes mapped rather than copied: only the pages a read touches come in, as
-    /// clean memory the system can drop again, however long a document keeps them.
+    /// A file's bytes mapped rather than copied, as clean memory the system can drop.
     ///
-    /// While the bytes live the file must be replaced, never rewritten in place: the bytes
-    /// would change under a reader, and a page a truncation removed crashes the one reaching it.
+    /// While the bytes live the file must be replaced, never rewritten in place, or a
+    /// reader can crash on a page a truncation removed.
     init(mappingFileAt url: URL) throws {
 #if os(Android)
         // FoundationEssentials there reads the file into memory for `.mappedIfSafe`.
@@ -80,9 +79,8 @@ package extension Data {
         self.init(bytes)
     }
 
-    /// The media type the bytes name themselves, for the two image formats a
-    /// glTF may carry, or nil for anything else. A GLB embeds an image without
-    /// the file name that would say what it is, so the signature is all there is.
+    /// The media type the bytes' signature names, for the two image formats a glTF
+    /// may carry, or nil for anything else.
     var imageMediaType: String? {
         if starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return "image/png" }
         if starts(with: [0xFF, 0xD8, 0xFF]) { return "image/jpeg" }

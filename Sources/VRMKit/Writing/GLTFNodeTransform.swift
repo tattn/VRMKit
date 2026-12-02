@@ -69,8 +69,7 @@ extension GLTFNodeTransform {
         }
     }
 
-    /// The transform a decoded node describes, TRS or matrix, read the way the
-    /// JSON overload reads it.
+    /// The transform a decoded node describes, TRS or matrix.
     package init(node: GLTF.Node) {
         if let matrix = node.matrix {
             let v = matrix.values

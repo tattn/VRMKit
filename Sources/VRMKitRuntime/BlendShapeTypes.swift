@@ -64,14 +64,10 @@ public extension ExpressionPreset {
 }
 
 /// VRM 1.0 Expression key.
-///
-/// Use this with `setExpression(value:for:)` / `expression(for:)` when working
-/// with native VRM 1.0 expression presets or custom expressions.
 public enum ExpressionKey: Hashable, Sendable {
     case preset(ExpressionPreset)
     case custom(String)
 
-    /// The preset this is, or nil for a custom expression.
     public var preset: ExpressionPreset? {
         switch self {
         case .preset(let preset): return preset
@@ -97,7 +93,6 @@ public struct ExpressionInfo: Hashable, Sendable {
         self.name = name
     }
 
-    /// The preset this is, or nil for a custom expression.
     public var preset: ExpressionPreset? { key.preset }
 }
 
@@ -125,9 +120,8 @@ package extension ExpressionKey {
 }
 
 package extension VRM0.BlendShapeMaster.BlendShapeGroup {
-    /// The VRM 1.0 expression a VRM 0.x blend shape group is loaded as: the
-    /// preset it declares, or failing that the one its name spells, which is how
-    /// the models predating `presetName` name their presets.
+    /// The declared preset, or failing that the one its name spells, which is how
+    /// models predating `presetName` name their presets.
     var expressionPreset: ExpressionPreset? {
         ExpressionPreset(vrm0PresetName: presetName) ?? ExpressionPreset(name: name)
     }

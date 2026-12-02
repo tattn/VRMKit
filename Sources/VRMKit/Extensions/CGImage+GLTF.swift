@@ -7,8 +7,7 @@ import ImageIO
 /// images the rendering backends consume: roughness from green, metalness from
 /// blue.
 ///
-/// The factors are the multipliers glTF applies to the sampled channels, baked
-/// in here for a backend with nowhere else to put them.
+/// The factors glTF multiplies the sampled channels by are baked in.
 package func metallicRoughnessImages(from image: CGImage,
                                      metallicFactor: Float = 1,
                                      roughnessFactor: Float = 1) throws -> (metal: CGImage, rough: CGImage) {

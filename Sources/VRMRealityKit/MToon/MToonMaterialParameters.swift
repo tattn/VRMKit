@@ -70,9 +70,8 @@ struct MToonMaterialParameters {
         matcapColor = SIMD4<Float>(mtoon.matcapFactor, 1)
         outlineColor = mtoon.outlineColorFactor
         emissiveFactor = SIMD4<Float>(mtoon.emissiveFactor, 1)
-        // z keeps the rows a faithful copy of the material; the shader has no use
-        // for giEqualizationFactor, since GLTFEntity exposes one uniform ambient
-        // color rather than a direction dependent term.
+        // The shader ignores giEqualizationFactor (z): with one uniform ambient color
+        // there is nothing to equalize.
         shadeParams = SIMD4<Float>(mtoon.shadingShiftFactor,
                                    mtoon.shadingToonyFactor,
                                    mtoon.giEqualizationFactor,
@@ -205,8 +204,6 @@ final class MToonParameterTexture {
     private let commandQueue: MTLCommandQueue
     private let device: MTLDevice
 
-    /// How many times the rows have been written, which pins the flush path to
-    /// one write per actual change.
     private(set) var writeCount = 0
 
     /// The last write's command buffer, kept so a caller about to render on
@@ -223,9 +220,7 @@ final class MToonParameterTexture {
     /// all main-actor.
     private static var sharedCommandQueue: MTLCommandQueue?
 
-    /// The command buffer every write inside ``batchWrites(_:)`` encodes into, opened by
-    /// the first write of the batch. Nil outside a batch, and nil inside one until a
-    /// texture writes.
+    /// Opened by the first write inside ``batchWrites(_:)``.
     private static var openBatch: WriteBatch?
     private static var isBatching = false
 
@@ -235,10 +230,9 @@ final class MToonParameterTexture {
         let device: MTLDevice
     }
 
-    /// Runs `body` with every parameter texture write it makes encoded into one command
-    /// buffer, committed when `body` returns. A flush that relights a model touches every
-    /// material, and committing a command buffer per material costs more than the rows
-    /// themselves. A nested call joins the batch already open.
+    /// Encodes every parameter texture write `body` makes into one command buffer,
+    /// committed when it returns: relighting touches every material, and a command buffer
+    /// per material costs more than the rows. A nested call joins the open batch.
     static func batchWrites<T>(_ body: () throws -> T) rethrows -> T {
         guard !isBatching else { return try body() }
         isBatching = true
@@ -253,9 +247,8 @@ final class MToonParameterTexture {
         return try body()
     }
 
-    /// The batch's blit encoder when a batch is open and shares this texture's device,
-    /// opening the batch's command buffer on the first call. A texture on another device,
-    /// as on a multi-GPU machine, writes on its own.
+    /// Nil outside a batch, or for a texture on another device (multi-GPU), which writes on
+    /// its own.
     private func batchBlit() -> WriteBatch? {
         guard Self.isBatching else { return nil }
         if let batch = Self.openBatch {
@@ -340,10 +333,9 @@ final class MToonParameterTexture {
 
 /// The filter half of a sampler parameter row.
 ///
-/// glTF's `magFilter` and `minFilter` are independent, and `minFilter` itself encodes
-/// both the minification texel filter and the mip filter. `MToonSampling.h` reads ``index``
-/// and applies all three itself on its one sampler, as it does the wrap modes: the 16
-/// constant samplers a Metal entry point allows are shared with RealityKit's own shaders.
+/// `MToonSampling.h` decodes ``index`` and applies the filters and wrap modes itself on one
+/// sampler, since the 16 constant samplers a Metal entry point allows are shared with
+/// RealityKit's own shaders.
 struct MToonSamplerFilter {
     enum TexelFilter: Int, CaseIterable {
         case linear
@@ -424,8 +416,6 @@ enum MToonTextureSlot: Int, CaseIterable {
 }
 
 extension MToonMaterialDescriptor {
-    /// The descriptor texture bound to `slot`. This is the single place the
-    /// slot → MToon texture pairing is written down.
     func texture(for slot: MToonTextureSlot) -> Texture? {
         switch slot {
         case .base: return baseColorTexture

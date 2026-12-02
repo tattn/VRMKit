@@ -18,7 +18,6 @@ struct VRMAnimationTests {
         #expect(animation.expressions?.custom?["wink"]?.node == 5)
         #expect(animation.lookAt?.node == 6)
         #expect(animation.lookAt?.offsetFromHeadBone == [0, 0.06, 0])
-        // The animation itself is plain glTF, parsed as such.
         #expect(animation.document.gltf.animations.count == 1)
     }
 

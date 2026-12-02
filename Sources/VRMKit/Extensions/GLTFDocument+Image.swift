@@ -21,10 +21,7 @@ package extension GLTFDocument {
     }
 
 #if canImport(CoreGraphics)
-    /// The image at `index` decoded.
-    ///
-    /// A `CGImage`, so that parsing a glTF needs no UI framework. Each renderer
-    /// wraps it in whatever its own texture API asks for.
+    /// The image at `index` decoded, as a `CGImage` so parsing needs no UI framework.
     func image(at index: Int) throws -> CGImage {
         try imageData(at: index).decodedImage
             ??? ._dataInconsistent("the image is of no format this platform decodes")

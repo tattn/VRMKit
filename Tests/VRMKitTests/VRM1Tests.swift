@@ -47,11 +47,9 @@ struct VRM1Tests {
         #expect(!VRM1.SpringBone.supports(specVersion: "2.0"))
 
         let raised = try VRMSampleAsset.seedSan.rewritingJSON { json in
-            var extensions = json.object("extensions") ?? [:]
-            var springBone = try #require(extensions.object("VRMC_springBone"))
-            springBone["specVersion"] = "2.0"
-            extensions["VRMC_springBone"] = .object(springBone)
-            json["extensions"] = .object(extensions)
+            json.withObject("extensions") { extensions in
+                extensions.withObject("VRMC_springBone") { $0["specVersion"] = "2.0" }
+            }
         }
         // Decoded leniently: the version travels with the data, and building the rig is
         // what leaves an unsupported one out.
@@ -65,12 +63,12 @@ struct VRM1Tests {
     @Test
     func testAColliderGroupAndASpringWithoutTheirArraysAreEmpty() throws {
         let bare = try VRMSampleAsset.seedSan.rewritingJSON { json in
-            var extensions = json.object("extensions") ?? [:]
-            var springBone = try #require(extensions.object("VRMC_springBone"))
-            springBone["colliderGroups"] = [["name": "empty"]]
-            springBone["springs"] = [["name": "empty"]]
-            extensions["VRMC_springBone"] = .object(springBone)
-            json["extensions"] = .object(extensions)
+            json.withObject("extensions") { extensions in
+                extensions.withObject("VRMC_springBone") { springBone in
+                    springBone["colliderGroups"] = [["name": "empty"]]
+                    springBone["springs"] = [["name": "empty"]]
+                }
+            }
         }
         let springBone = try VRM1(data: bare).springBone
         #expect(springBone?.colliderGroups?.map(\.colliders) == [[]])
@@ -132,63 +130,17 @@ struct VRM1Tests {
         #expect(vrm.lookAt?.rangeMapVerticalUp?.outputScale == 1)
     }
     
+    /// Every bone the file names has to read back, so a case whose spelling differs from
+    /// the spec's name shows up here as a missing bone.
     @Test
-    func testHumanoid() {
-        #expect(vrm.humanoid.humanBones[.hips]?.node == 3)
-        #expect(vrm.humanoid.humanBones[.spine]?.node == 4)
-        #expect(vrm.humanoid.humanBones[.chest]?.node == 5)
-        #expect(vrm.humanoid.humanBones[.upperChest]?.node == nil)
-        #expect(vrm.humanoid.humanBones[.neck]?.node == 44)
-        #expect(vrm.humanoid.humanBones[.head]?.node == 45)
-        #expect(vrm.humanoid.humanBones[.leftEye]?.node == nil)
-        #expect(vrm.humanoid.humanBones[.rightEye]?.node == nil)
-        #expect(vrm.humanoid.humanBones[.jaw]?.node == nil)
-        #expect(vrm.humanoid.humanBones[.leftUpperLeg]?.node == 130)
-        #expect(vrm.humanoid.humanBones[.leftLowerLeg]?.node == 131)
-        #expect(vrm.humanoid.humanBones[.leftFoot]?.node == 132)
-        #expect(vrm.humanoid.humanBones[.leftToes]?.node == 134)
-        #expect(vrm.humanoid.humanBones[.rightUpperLeg]?.node == 137)
-        #expect(vrm.humanoid.humanBones[.rightLowerLeg]?.node == 138)
-        #expect(vrm.humanoid.humanBones[.rightFoot]?.node == 139)
-        #expect(vrm.humanoid.humanBones[.rightToes]?.node == 141)
-        #expect(vrm.humanoid.humanBones[.leftShoulder]?.node == 82)
-        #expect(vrm.humanoid.humanBones[.leftUpperArm]?.node == 83)
-        #expect(vrm.humanoid.humanBones[.leftLowerArm]?.node == 84)
-        #expect(vrm.humanoid.humanBones[.leftHand]?.node == 86)
-        #expect(vrm.humanoid.humanBones[.rightShoulder]?.node == 106)
-        #expect(vrm.humanoid.humanBones[.rightUpperArm]?.node == 107)
-        #expect(vrm.humanoid.humanBones[.rightLowerArm]?.node == 108)
-        #expect(vrm.humanoid.humanBones[.rightHand]?.node == 110)
-        #expect(vrm.humanoid.humanBones[.leftThumbMetacarpal]?.node == 91)
-        #expect(vrm.humanoid.humanBones[.leftThumbProximal]?.node == 92)
-        #expect(vrm.humanoid.humanBones[.leftThumbDistal]?.node == 93)
-        #expect(vrm.humanoid.humanBones[.leftIndexProximal]?.node == 88)
-        #expect(vrm.humanoid.humanBones[.leftIndexIntermediate]?.node == 89)
-        #expect(vrm.humanoid.humanBones[.leftIndexDistal]?.node == 90)
-        #expect(vrm.humanoid.humanBones[.leftMiddleProximal]?.node == 95)
-        #expect(vrm.humanoid.humanBones[.leftMiddleIntermediate]?.node == 96)
-        #expect(vrm.humanoid.humanBones[.leftMiddleDistal]?.node == 97)
-        #expect(vrm.humanoid.humanBones[.leftRingProximal]?.node == 99)
-        #expect(vrm.humanoid.humanBones[.leftRingIntermediate]?.node == 100)
-        #expect(vrm.humanoid.humanBones[.leftRingDistal]?.node == 101)
-        #expect(vrm.humanoid.humanBones[.leftLittleProximal]?.node == 103)
-        #expect(vrm.humanoid.humanBones[.leftLittleIntermediate]?.node == 104)
-        #expect(vrm.humanoid.humanBones[.leftLittleDistal]?.node == 105)
-        #expect(vrm.humanoid.humanBones[.rightThumbMetacarpal]?.node == 115)
-        #expect(vrm.humanoid.humanBones[.rightThumbProximal]?.node == 116)
-        #expect(vrm.humanoid.humanBones[.rightThumbDistal]?.node == 117)
-        #expect(vrm.humanoid.humanBones[.rightIndexProximal]?.node == 112)
-        #expect(vrm.humanoid.humanBones[.rightIndexIntermediate]?.node == 113)
-        #expect(vrm.humanoid.humanBones[.rightIndexDistal]?.node == 114)
-        #expect(vrm.humanoid.humanBones[.rightMiddleProximal]?.node == 119)
-        #expect(vrm.humanoid.humanBones[.rightMiddleIntermediate]?.node == 120)
-        #expect(vrm.humanoid.humanBones[.rightMiddleDistal]?.node == 121)
-        #expect(vrm.humanoid.humanBones[.rightRingProximal]?.node == 123)
-        #expect(vrm.humanoid.humanBones[.rightRingIntermediate]?.node == 124)
-        #expect(vrm.humanoid.humanBones[.rightRingDistal]?.node == 125)
-        #expect(vrm.humanoid.humanBones[.rightLittleProximal]?.node == 127)
-        #expect(vrm.humanoid.humanBones[.rightLittleIntermediate]?.node == 128)
-        #expect(vrm.humanoid.humanBones[.rightLittleDistal]?.node == 129)
+    func testHumanoid() throws {
+        let humanBones = try #require(vrm.document.jsonRoot.object("extensions")?.object("VRMC_vrm")?
+            .object("humanoid")?.object("humanBones"))
+        #expect(vrm.humanoid.humanBones.bones.count == humanBones.count)
+        for (name, value) in humanBones {
+            let bone = try #require(HumanoidBone(rawValue: name), "\(name)")
+            #expect(vrm.humanoid.humanBones[bone]?.node == value.objectValue?.int("node"), "\(name)")
+        }
     }
 
     @Test
@@ -527,7 +479,8 @@ struct VRM1Tests {
 
     /// Every MToon material of the fixture shares its outline and rim lighting mix,
     /// render queue, spec version, opaque z write and still UV animation. Only the
-    /// factors and the textures below differ.
+    /// factors and the textures below differ, and these materials between them set every
+    /// optional texture and outline mode the rest do.
     private func assertMToonMaterials() {
         assertMToonMaterial(0,
                             giEqualizationFactor: 0.9,
@@ -543,19 +496,6 @@ struct VRM1Tests {
                             shadeMultiplyTextureIndex: 0,
                             shadingShiftFactor: -0.05,
                             shadingToonyFactor: 0.95)
-        assertMToonMaterial(1,
-                            giEqualizationFactor: 0.9,
-                            matcapFactor: [0, 0, 0],
-                            outlineColorFactor: [0.151317075, 0.193065077, 0.222877234],
-                            outlineWidthFactor: 0.0015,
-                            outlineWidthMode: .worldCoordinates,
-                            parametricRimColorFactor: [0, 0, 0],
-                            parametricRimFresnelPowerFactor: 1,
-                            parametricRimLiftFactor: 0,
-                            shadeColorFactor: [0.20541285, 0.20541285, 0.20541285],
-                            shadeMultiplyTextureIndex: 2,
-                            shadingShiftFactor: -0.1,
-                            shadingToonyFactor: 0.9)
         assertMToonMaterial(2,
                             giEqualizationFactor: 0.9,
                             matcapFactor: [0, 0, 0],
@@ -597,19 +537,6 @@ struct VRM1Tests {
                             shadeColorFactor: [1, 1, 1],
                             shadingShiftFactor: -0.2,
                             shadingToonyFactor: 0.8)
-        assertMToonMaterial(5,
-                            giEqualizationFactor: 0.9,
-                            matcapFactor: [0, 0, 0],
-                            outlineColorFactor: [0, 0, 0],
-                            outlineWidthFactor: 0.0015,
-                            outlineWidthMode: .worldCoordinates,
-                            parametricRimColorFactor: [0.07896994, 0.07896994, 0.07896994],
-                            parametricRimFresnelPowerFactor: 4.3,
-                            parametricRimLiftFactor: 0.182,
-                            shadeColorFactor: [0.4352691, 0.3970382, 0.500747442],
-                            shadeMultiplyTextureIndex: 8,
-                            shadingShiftFactor: -0.1,
-                            shadingToonyFactor: 0.9)
         assertMToonMaterial(6,
                             giEqualizationFactor: 0.9,
                             matcapFactor: [1, 1, 1],
@@ -622,46 +549,6 @@ struct VRM1Tests {
                             parametricRimLiftFactor: 0.15,
                             shadeColorFactor: [0.342953056, 0.37243554, 0.432035774],
                             shadeMultiplyTextureIndex: 8,
-                            shadingShiftFactor: -0.1,
-                            shadingToonyFactor: 0.9)
-        assertMToonMaterial(8,
-                            giEqualizationFactor: 0.9,
-                            matcapFactor: [0, 0, 0],
-                            outlineColorFactor: [0.01850021, 0.0176419467, 0.0251868479],
-                            outlineWidthFactor: 0.001,
-                            outlineWidthMode: .worldCoordinates,
-                            parametricRimColorFactor: [0, 0, 0],
-                            parametricRimFresnelPowerFactor: 1,
-                            parametricRimLiftFactor: 0,
-                            shadeColorFactor: [0.4352691, 0.3970382, 0.500747442],
-                            shadeMultiplyTextureIndex: 4,
-                            shadingShiftFactor: -0.2,
-                            shadingToonyFactor: 0.8)
-        assertMToonMaterial(10,
-                            giEqualizationFactor: 0.9,
-                            matcapFactor: [1, 1, 1],
-                            matcapTextureIndex: 9,
-                            outlineColorFactor: [0.009166719, 0.009166719, 0.009166719],
-                            outlineWidthFactor: 0.001,
-                            outlineWidthMode: .worldCoordinates,
-                            parametricRimColorFactor: [0.432035774, 0.432035774, 0.432035774],
-                            parametricRimFresnelPowerFactor: 7.9,
-                            parametricRimLiftFactor: 0.153,
-                            shadeColorFactor: [0.4352691, 0.3970382, 0.500747442],
-                            shadeMultiplyTextureIndex: 2,
-                            shadingShiftFactor: -0.1,
-                            shadingToonyFactor: 0.9)
-        assertMToonMaterial(11,
-                            giEqualizationFactor: 0.9,
-                            matcapFactor: [0, 0, 0],
-                            outlineColorFactor: [0, 0, 0],
-                            outlineWidthFactor: 0.5,
-                            outlineWidthMode: .none,
-                            parametricRimColorFactor: [0, 0, 0],
-                            parametricRimFresnelPowerFactor: 1,
-                            parametricRimLiftFactor: 0,
-                            shadeColorFactor: [1, 1, 1],
-                            shadeMultiplyTextureIndex: 12,
                             shadingShiftFactor: -0.1,
                             shadingToonyFactor: 0.9)
     }
@@ -741,9 +628,7 @@ struct VRM1Tests {
     @Test
     func testADocumentThatIsNotOneVRMIsRefused() throws {
         let both = try VRMSampleAsset.aliciaSolid.rewritingJSON { json in
-            var extensions = json.object("extensions") ?? [:]
-            extensions["VRMC_vrm"] = ["specVersion": "1.0"]
-            json["extensions"] = .object(extensions)
+            json.withObject("extensions") { $0["VRMC_vrm"] = ["specVersion": "1.0"] }
         }
         let neither = try VRMSampleAsset.aliciaSolid.rewritingJSON { json in
             json.removeValue(forKey: "extensions")

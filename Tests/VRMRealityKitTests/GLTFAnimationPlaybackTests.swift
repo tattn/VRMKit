@@ -114,8 +114,7 @@ struct GLTFAnimationPlaybackTests {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
         let entity = try await TestSupport.loadEntity(GLTFSampleAsset.interpolationTest)
 
-        // 9 animations covering LINEAR / STEP / CUBICSPLINE for rotation and
-        // translation; every one must decode and evaluate without throwing.
+        // 9 animations: LINEAR / STEP / CUBICSPLINE for rotation and translation.
         #expect(entity.animations.count == 9)
         for animation in entity.animations {
             #expect(animation.duration > 0, "animation \(animation.index)")
@@ -331,7 +330,6 @@ struct GLTFAnimationPlaybackTests {
         entity.updateAnimations(deltaTime: 1.0 / 60)
         #expect(try #require(modelEntity.deformedMesh?.blendShapeWeights.first).isApproximatelyEqual(to: 0.5))
         #expect(controller.isComplete)
-        // With nothing left to advance, the entity leaves the animation system.
         #expect(!entity.components.has(GLTFAnimationPlaybackComponent.self))
     }
 

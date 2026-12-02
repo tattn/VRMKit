@@ -16,17 +16,15 @@ package struct SpringBoneRigColliderGroup<Node: VRMRuntimeNode> {
     }
 }
 
-/// The fixed step the spring bones swing in.
 package enum SpringBoneSimulation {
     /// A fixed rate keeps the swing the same at every display refresh rate.
     static let step: TimeInterval = 1.0 / 60.0
     /// Time past these steps is dropped, so a long hitch stalls the swing rather than
     /// replaying it.
     static let maximumStepsPerUpdate = 4
-    /// The largest change in a component of a joint's local rotation that is not
-    /// written back. A spring at rest keeps returning its rest rotation, give or take
-    /// the rounding of the integration, and writing a rotation costs a renderer a
-    /// component update however small the change: about a thousandth of a degree.
+    /// The largest change in a component of a joint's local rotation that is not written
+    /// back, about a thousandth of a degree: a spring at rest keeps returning its rest
+    /// rotation give or take rounding, and every write costs a renderer a component update.
     static let restTolerance: Float = 1e-5
     /// How close to the end of its frame a step takes the renderer's state as it is rather
     /// than interpolating it: a thousandth of the frame's motion.
@@ -37,11 +35,9 @@ package enum SpringBoneSimulation {
 public struct SpringBoneConfiguration: Sendable {
     /// A world-space force added to every joint, scaled like gravity: wind.
     public var externalForce: SIMD3<Float>
-    /// Holds every joint at the rotation it last swung to, so what hangs off the model
-    /// keeps the shape it had, spread by wind or a turn, while the model moves. Swinging
-    /// again carries on from that shape, with none of the motion from before the pause.
-    /// Unlike UniVRM's `StopSpringBoneWriteback`, which keeps simulating and only stops
-    /// writing, the simulation itself stops.
+    /// Holds every joint at the rotation it last swung to; swinging again carries on from
+    /// that shape with none of the motion from before the pause. Unlike UniVRM's
+    /// `StopSpringBoneWriteback`, the simulation itself stops.
     public var isPaused: Bool
 
     public init(externalForce: SIMD3<Float> = .zero, isPaused: Bool = false) {
@@ -51,9 +47,6 @@ public struct SpringBoneConfiguration: Sendable {
 }
 
 /// Every spring of one model, and the per-frame solve that swings them.
-///
-/// ``VRMRuntimeNode`` names the only renderer-specific part, reading a node's
-/// transform and writing its rotation.
 package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode == Node {
     /// One node of a spring, ordered parents first so a single pass composes the
     /// whole spring's world transforms.
@@ -66,7 +59,6 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         /// two joints of a chain.
         var joint: SpringBoneJoint?
         let setting: SpringBoneJointSetting
-        /// Where the parent's world transform comes from when it is outside the spring.
         var mount = Mount.renderer
         /// A center of the joint's own, in place of the spring's (``setCenter(_:share:forJoint:)``).
         var partialCenter: PartialCenter?
@@ -85,7 +77,6 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
     /// A node that carries a share of its motion into a joint's tail, where a spring's
     /// center carries all of it.
     private struct PartialCenter {
-        /// How far above the joint the node is.
         let levelsUp: Int
         let share: Float
         var anchor: Int?
@@ -95,7 +86,6 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
     private enum Mount {
         /// From the renderer as it is, for a parent with nothing above it to spread.
         case renderer
-        /// The parent is the anchor at this index.
         case anchor(Int)
         /// From the renderer, carried by the motion of the anchor at this index: a parent
         /// another spring swings, which hangs below that anchor.
@@ -126,8 +116,8 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         var links: [Link]
     }
 
-    /// One collider of the model. Entries are deduplicated at build time, so a frame
-    /// solves each world shape once however many springs keep out of it.
+    /// Deduplicated at build time, so a frame solves each world shape once however many
+    /// springs keep out of it.
     private struct ColliderEntry {
         let node: Node
         let shape: SpringBoneColliderShape
@@ -139,10 +129,9 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
     private var jointsUnderNode: [ObjectIdentifier: [(spring: Int, link: Int)]] = [:]
     private var colliderEntries: [ColliderEntry] = []
     private var pendingReset = false
-    /// Whether the tails have been put where the model is drawn. The rig is built where
-    /// the model was loaded, and a model is usually moved, turned or scaled into place
-    /// before its first frame, so the tails read at build time would swing towards where
-    /// it used to be: hair or a skirt flung through its colliders on the first frame.
+    /// Whether the tails have been put where the model is drawn. A model is usually moved
+    /// into place after the rig is built, so tails read at build time would fling hair
+    /// through its colliders on the first frame.
     private var isSettled = false
     /// Whether the last update was paused. The tails still carry the motion from before the
     /// pause, measured where the model was then, so the next swing starts them afresh.
@@ -157,10 +146,9 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
     /// Whether ``anchors`` and every ``Link/mount`` match the springs. They are found once
     /// the springs are all there: a spring added later may swing what an earlier one hangs off.
     private var areAnchorsResolved = false
-    /// The steps of one update spread what the anchors and colliders moved since the steps
-    /// last caught up across themselves rather than moving it all in the first: a spring with
-    /// little drag rings at the frame rate from that jolt whenever a frame takes several
-    /// steps, or none.
+    /// An update's steps spread what the anchors and colliders moved since the last read
+    /// across themselves: taking it all in the first, a spring with little drag rings at the
+    /// frame rate.
     private var anchors: [Anchor] = []
     private var anchorSamples: [SpringBoneAnchorSample] = []
     /// Whether the step being solved is at the end of its frame, where the anchors and
@@ -181,8 +169,7 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
     private var worlds: [SpringBoneWorldTransform] = []
 
     /// The nodes the last ``update(deltaTime:)`` wrote a rotation to, so a renderer
-    /// can re-skin only what a step actually moved. A joint that settled and keeps
-    /// its rotation is left out.
+    /// can re-skin only those.
     package private(set) var posedNodes: [Node] = []
 
     package init() {}
@@ -193,12 +180,11 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         pendingReset = true
     }
 
-    /// Has `center` carry `share` of its motion into the tail of the joint on `joint`, where
-    /// a spring's center carries all of it: 0 swings the joint as if it had no center and 1
-    /// as if `center` were its spring's center. It takes the place of the spring's center
-    /// for that joint, and the springs start again at rest.
+    /// Has `center` carry `share` of its motion into the tail of the joint on `joint`, in
+    /// place of its spring's center: 0 swings it as if it had no center, 1 as if `center`
+    /// were the spring's center. The springs restart at rest.
     ///
-    /// `center` has to be above the joint, and no spring may swing it, as for a spring's center.
+    /// `center` has to be above the joint, and no spring may swing it.
     package func setCenter(_ center: Node, share: Float, forJoint joint: Node) throws {
         guard share.isFinite, (0...1).contains(share) else {
             throw VRMError._invalidArgument("a center's share must be finite and in 0...1")
@@ -274,14 +260,11 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         return nil
     }
 
-    /// Advances the simulation by `deltaTime`, in fixed steps. Time short of a step
-    /// carries to the next update, so the swing does not depend on how often a
-    /// renderer draws, and poses the joints that far from the step before the last
-    /// to the last: a frame that takes no step, or two, shows as much swing as the
-    /// time it spans, where posing the last step would hold the swing or jump it.
+    /// Advances the simulation by `deltaTime` in fixed steps, carrying time short of a step
+    /// to the next update and posing the joints that far between the last two steps, so a
+    /// frame shows as much swing as the time it spans however often a renderer draws.
     ///
-    /// Returns whether a joint was posed (``posedNodes``), so a renderer re-skins only
-    /// the frames a step moved something in.
+    /// Returns whether a joint was posed (``posedNodes``).
     // The renderer is another module, which cannot specialize this, and the types nested in a
     // generic class are generic too: their metadata would be looked up every frame.
     @_specialize(exported: true, where Node == GLTFPoseNode)
@@ -467,8 +450,6 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
                 // below and the springs hanging off it, until the update poses it between
                 // the steps.
                 if link.node.setLocalRotationIfMoved(local, tolerance: SpringBoneSimulation.restTolerance) {
-                    // Composed again from the rotation the joint was swung to, which its
-                    // children hang off.
                     world = link.node.worldTransform(under: parentWorld)
                 }
             }
@@ -528,7 +509,6 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         }
     }
 
-    /// The world transform the parent of `link`, outside its spring, has in the renderer now.
     private func currentParentWorld(of link: Link) -> SpringBoneWorldTransform {
         link.node.runtimeParent?.worldTransform ?? .identity
     }
@@ -540,7 +520,6 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         anchorSamples.removeAll()
         partialCenterAnchors.removeAll()
         var indexOfAnchor: [ObjectIdentifier: Int] = [:]
-        /// The anchor `levelsUp` above `base`.
         func anchor(_ base: Node, levelsUp: Int) -> Int? {
             let anchor = Anchor(base: base, levelsUp: levelsUp)
             guard let node = anchor.node else { return nil }
@@ -617,8 +596,7 @@ private struct SpringBoneAnchorSample {
 // MARK: - Building
 
 package extension SpringBoneRig {
-    /// Every spring the model states, whichever version states them. `node` resolves a
-    /// glTF node index to the renderer's node, the only renderer-specific part.
+    /// Every spring the model states. `node` resolves a glTF node index to the renderer's node.
     static func make(vrm: VRM, node: (Int) throws -> Node) throws -> SpringBoneRig<Node> {
         let rig = SpringBoneRig<Node>()
         switch vrm {
@@ -674,11 +652,9 @@ package extension SpringBoneRig {
         }
     }
 
-    /// The joints of each spring, leaving out a node a joint before it already names.
-    /// `VRMC_springBone` gives a node to one spring, but a model migrated from VRM 0.x can
-    /// name it in several when one bone group hangs below another. UniVRM keeps it in the
-    /// first spring and drops it from the later ones, so a later spring swings past it as
-    /// a node between two joints, and no node is posed twice a frame.
+    /// The joints of each spring, leaving out a node an earlier joint already names. A model
+    /// migrated from VRM 0.x can name a node in several springs; as in UniVRM, the later ones
+    /// swing past it as a node between two joints, so no node is posed twice a frame.
     private static func jointsNamedOnce(_ springs: [VRM1.SpringBone.Spring]) -> [[VRM1.SpringBone.Spring.Joint]] {
         var named: Set<Int> = []
         return springs.map { spring in
@@ -714,7 +690,6 @@ package extension SpringBoneRig {
         }
     }
 
-    /// A node and every node above it.
     private static func ancestry(of node: Node) -> some Sequence<Node> {
         sequence(first: node) { $0.runtimeParent }
     }
@@ -765,9 +740,8 @@ package extension SpringBoneRig {
     /// A VRM 1.0 spring: each consecutive pair of the chain is one joint that swings, so
     /// `a-b-c-d` is `a-b`, `b-c` and `c-d`, and the last is only a tail.
     ///
-    /// `VRMC_springBone` has each joint be a descendant of the one before it, but a model
-    /// can state a joint outside that descent. Refusing it would lose the whole model over
-    /// one spring, so that joint starts a spring of its own.
+    /// A joint outside the descent of the one before it, which `VRMC_springBone` forbids,
+    /// starts a spring of its own rather than losing the whole model.
     func addVRM1Spring(center: Node?,
                        chain: [(node: Node, setting: SpringBoneJointSetting)],
                        colliderGroups: [SpringBoneRigColliderGroup<Node>]) {
@@ -801,9 +775,8 @@ package extension SpringBoneRig {
         var links: [Link] = []
         var indexOfNode: [ObjectIdentifier: Int] = [:]
 
-        /// The nodes from the spring's first joint down to `node`, both ends included.
-        /// Nodes the spec allows between two joints are composed through even though they
-        /// do not swing.
+        /// The nodes from the spring's first joint down to `node`, both ends included,
+        /// with any the spec allows between two joints.
         func descent(to node: Node) -> [Node] {
             var reversed: [Node] = []
             var step: Node? = node

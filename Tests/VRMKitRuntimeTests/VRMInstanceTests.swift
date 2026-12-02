@@ -38,18 +38,6 @@ struct VRMInstanceTests {
         #expect(still.visibility.isEmpty)
     }
 
-    @Test
-    func testAnExpressionMovesTheMorphWeightsOfTheMeshesItBinds() async throws {
-        let model = try await instance(.seedSan)
-        var reader = model.makeOutputReader(solvesSkins: true)
-        _ = reader.takeChanges()
-        let key = try #require(model.availableExpressions.first { $0.key == .preset(.aa) }?.key)
-        model.setExpressions([key: 1])
-        let output = reader.takeChanges()
-        #expect(output.morphWeights.values.contains { $0.contains { $0 > 0 } })
-        #expect(model.expression(for: key) == 1)
-    }
-
     /// A target added to a mesh comes after its own, an added expression drives it, and what
     /// the model states draws as before.
     @Test

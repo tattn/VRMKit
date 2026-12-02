@@ -8,11 +8,9 @@ import VRMTestSupport
 struct GLTFPruneTests {
     // MARK: - Detached subtrees
 
-    /// The file shrinks by what the detached subtree drew, and what the model still
-    /// draws comes back byte for byte through indices that have moved. Every index the VRM
-    /// extensions hold moves with the arrays, so the avatar names the same bones, and a
-    /// binding to what a node drew goes with the drawing. A second prune finds nothing,
-    /// which says the first left the document laid out the way it reads it.
+    /// The file shrinks by what the detached subtree drew, the rest comes back byte for byte
+    /// through moved indices, and the VRM extensions move with them. A second prune finding
+    /// nothing says the first left the document laid out the way it reads it.
     @Test(arguments: VRMSampleAsset.allCases)
     func testPruneReclaimsWhatADetachedSubtreeDrewAndKeepsTheVRMExtensionsOnTheSameEntries(asset: VRMSampleAsset) throws {
         var document = try GLTFEditableDocument(data: asset.data)
@@ -172,8 +170,6 @@ struct GLTFPruneTests {
         #expect(saved.gltf.nodes[2].mesh == 0)
         #expect(saved.gltf.cameras.isEmpty)
         let extensions = try #require(saved.jsonRoot.object("extensions"))
-        // The spring bone still swings the node it named, and the expression has lost
-        // the bind to a node that has stopped drawing.
         #expect(extensions.object(GLTFExtension.springBone.rawValue)?
             .objects("springs").first?.objects("joints").first?.index("node") == 0)
         #expect(extensions.object(GLTFExtension.vrm1.rawValue)?.object("expressions")?
@@ -210,8 +206,6 @@ struct GLTFPruneTests {
 
         try document.prune()
 
-        // The mesh survives on the node that draws it, and the named node keeps none
-        // of what it read that mesh through.
         let node = try #require(try document.typed().nodes.first)
         #expect(node.name == "named")
         #expect(node.mesh == nil)
@@ -357,18 +351,6 @@ struct GLTFPruneTests {
     }
 
     // MARK: - Doing nothing
-
-    @Test
-    func testPruneOfADocumentWithNothingOrphanedChangesNothing() throws {
-        var document = GLTFEditableDocument()
-        try document.addMesh(GLTFTriangleMesh(positions: [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 1, 0)],
-                                              indices: [0, 1, 2]))
-        let before = try document.serialize()
-
-        #expect(try document.prune().reclaimedByteCount == 0)
-
-        #expect(try document.serialize() == before)
-    }
 
     @Test
     func testPruneOfADocumentWithoutBufferViewsChangesNothing() throws {

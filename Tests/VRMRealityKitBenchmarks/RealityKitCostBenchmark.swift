@@ -7,8 +7,8 @@ import VRMKit
 import VRMTestSupport
 @testable import VRMRealityKit
 
-/// Splits what a loaded VRM costs into the parts worth reducing: entity count, skin
-/// pose writes, the per-frame update, GPU memory, and the first frame after a load.
+/// Splits what a loaded VRM costs into the parts worth reducing: skin pose writes,
+/// the per-frame update, GPU memory, and the first frame after a load.
 /// Not part of a normal test run: set `VRMKIT_BENCH=1` to run it.
 ///
 ///     VRMKIT_BENCH=1 swift test -c release --filter RealityKitCostBenchmark
@@ -18,30 +18,6 @@ import VRMTestSupport
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["VRMKIT_BENCH"] == "1"), .serialized)
 @MainActor
 struct RealityKitCostBenchmark {
-    private func allEntities(_ root: Entity) -> [Entity] {
-        [root] + root.children.flatMap { allEntities($0) }
-    }
-
-    @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
-    private func jointIDs(of entity: GLTFEntity) -> Set<Entity.ID> {
-        var ids: Set<Entity.ID> = []
-        for binding in entity.skinBindings {
-            for joint in binding.jointNodes.compactMap(entity.entity(forNodeAt:)) { ids.insert(joint.id) }
-        }
-        return ids
-    }
-
-    /// Takes the joint hierarchy out of the scene graph once its pose is solved.
-    /// `skinBindings` keeps referencing the joints, so nothing is released.
-    @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
-    private func detachJointHierarchy(from entity: VRMEntity) -> Int {
-        let joints = jointIDs(of: entity)
-        let roots = allEntities(entity).filter { joints.contains($0.id) && !joints.contains($0.parent?.id ?? .init()) }
-        let detached = roots.reduce(0) { $0 + allEntities($1).count }
-        for root in roots { root.removeFromParent() }
-        return detached
-    }
-
     // MARK: - Timing
 
     /// Times the per-frame pose update plus `updateAndRender` up to the point it
@@ -76,89 +52,29 @@ struct RealityKitCostBenchmark {
         return elapsed / Double(frames)
     }
 
-    // MARK: - What a model is made of
-
-    @Test
-    func inspectSkinBindings() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        for (name, data) in [("seedSan", VRMSampleAsset.seedSan.data), ("alicia", VRMSampleAsset.aliciaSolid.data)] {
-            let entity = try await VRMEntityLoader(withData: data).loadEntity()
-            let all = allEntities(entity)
-            let joints = jointIDs(of: entity)
-            let models = all.compactMap { $0 as? ModelEntity }
-            print("BENCH \(name): \(all.count) entities = \(joints.count) joints"
-                  + " + \(models.count) models + \(all.count - joints.count - models.count) other")
-            let modelsUnderJoints = models.filter { model in
-                sequence(first: model, next: { $0.parent }).dropFirst().contains { joints.contains($0.id) }
-            }
-            print("BENCH \(name): models parented under a joint: \(modelsUnderJoints.count)")
-            for binding in entity.skinBindings {
-                let pass = binding.modelEntity.components[GLTFMaterialPassComponent.self]?.name ?? "-"
-                print("  skeleton joints \(binding.jointNodes.count)"
-                      + " pass \(pass) name \(binding.modelEntity.name)")
-            }
-        }
-    }
-
     // MARK: - Cost per frame
 
     @Test
     func benchmarkSeedSan() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-
-        func load() async throws -> VRMEntity {
-            let entity = try await VRMEntityLoader(withData: VRMSampleAsset.seedSan.data).loadEntity()
-            entity.isAutomaticUpdateEnabled = false
-            entity.update(deltaTime: 0)
-            return entity
-        }
-
-        // Holding a pose: what the joint entities cost by merely being in the scene.
-        let staticAttached = try await load()
-        print(String(format: "BENCH static  attached: %.3f ms/frame (entities %d)",
-                     try millisecondsPerFrame(rendering: staticAttached, frames: 200, warmup: 60) {},
-                     allEntities(staticAttached).count))
-
-        let staticDetached = try await load()
-        let removed = detachJointHierarchy(from: staticDetached)
-        print(String(format: "BENCH static  detached: %.3f ms/frame (entities %d, removed %d)",
-                     try millisecondsPerFrame(rendering: staticDetached, frames: 200, warmup: 60) {},
-                     allEntities(staticDetached).count, removed))
-
-        // Detaching is only meaningful if it draws the same picture.
-        let imageAttached = try await load()
-        let attachedPixels = try OffscreenRenderer.render(imageAttached, size: 96)
-        let imageDetached = try await load()
-        _ = detachJointHierarchy(from: imageDetached)
-        #expect(try OffscreenRenderer.render(imageDetached, size: 96) == attachedPixels)
-
-        // The marginal cost of an entity, measured with entities that do nothing else.
-        for extra in [0, 500, 2000] {
-            let scaled = try await load()
-            for _ in 0..<extra { scaled.addChild(Entity()) }
-            print(String(format: "BENCH static  +%4d empty: %.3f ms/frame (entities %d)",
-                         extra,
-                         try millisecondsPerFrame(rendering: scaled, frames: 200, warmup: 60) {},
-                         allEntities(scaled).count))
-        }
-
         // Driven through the entity hierarchy, as an app posing humanoid bones every
         // frame does: write the bones, then let the model solve constraints, gaze,
         // spring bones and the skin.
-        let drivenAttached = try await load()
-        let bones = HumanoidBone.allCases.compactMap { drivenAttached.entity(for: $0) }
+        let driven = try await VRMEntityLoader(withData: VRMSampleAsset.seedSan.data).loadEntity()
+        driven.isAutomaticUpdateEnabled = false
+        driven.update(deltaTime: 0)
+        let bones = HumanoidBone.allCases.compactMap { driven.entity(for: $0) }
         var tick: Float = 0
-        print(String(format: "BENCH driven  attached: %.3f ms/frame (bones %d)",
-                     try millisecondsPerFrame(rendering: drivenAttached, frames: 200, warmup: 60) {
+        print(String(format: "BENCH driven: %.3f ms/frame (bones %d)",
+                     try millisecondsPerFrame(rendering: driven, frames: 200, warmup: 60) {
                          tick += 0.01
                          for bone in bones {
                              bone.transform.rotation = simd_quatf(angle: sin(tick) * 0.05, axis: SIMD3<Float>(1, 0, 0))
                          }
-                         drivenAttached.invalidateSkinPose()
-                         drivenAttached.update(deltaTime: 1.0 / 60.0)
+                         driven.invalidateSkinPose()
+                         driven.update(deltaTime: 1.0 / 60.0)
                      },
                      bones.count))
-
     }
 
     // MARK: - The first frame after a load
@@ -375,37 +291,6 @@ struct RealityKitCostBenchmark {
                 entity.update(deltaTime: 1.0 / 60.0)
             })
         }
-
-        // `Entity.transform` is a computed property over `TransformComponent`, so
-        // assigning members one at a time is a get-modify-set, and a world-transform
-        // invalidation of the subtree, per member.
-        let resting = try await loadSettled()
-        let restBones = HumanoidBone.allCases.compactMap { resting.entity(for: $0) }
-        let restPoses = restBones.map(\.transform)
-        report("rest 2 writes", microsecondsPerUpdate {
-            for (bone, rest) in zip(restBones, restPoses) {
-                bone.transform.rotation = rest.rotation
-                bone.transform.translation = rest.translation
-            }
-        })
-        report("rest 1 write", microsecondsPerUpdate {
-            for (bone, rest) in zip(restBones, restPoses) {
-                var transform = bone.transform
-                transform.rotation = rest.rotation
-                transform.translation = rest.translation
-                bone.transform = transform
-            }
-        })
-        report("rest skip unchanged", microsecondsPerUpdate {
-            for (bone, rest) in zip(restBones, restPoses) {
-                var transform = bone.transform
-                guard transform.rotation.vector != rest.rotation.vector
-                    || transform.translation != rest.translation else { continue }
-                transform.rotation = rest.rotation
-                transform.translation = rest.translation
-                bone.transform = transform
-            }
-        })
 
         // Every skeleton is drawn by a model entity and its outline twin, each deforming a
         // mesh of its own: what the second mesh per skeleton costs.

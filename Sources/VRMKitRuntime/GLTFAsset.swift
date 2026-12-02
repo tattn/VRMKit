@@ -6,21 +6,16 @@ import Foundation
 import SIMDCompat
 import VRMKit
 
-/// What one scene of a glTF document draws, read without any renderer: the node
-/// hierarchy, the skins, the vertex data of every mesh the scene draws, the materials as
-/// read and the images as stored.
-///
-/// A renderer builds its own resources from this. Every model built from one asset
-/// shares its vertex data, so nothing here changes once it is loaded.
+/// What one scene of a glTF document draws, read without any renderer. Every model built
+/// from one asset shares its vertex data, so nothing here changes once it is loaded.
 public final class GLTFAsset: Sendable {
     public let document: GLTFDocument
-    /// The VRM the document is, read as one. Nil for a plain glTF.
+    /// Nil for a plain glTF.
     public let vrm: VRM?
     /// Every expression the model offers: the ones the VRM states, then those added as it was
     /// read (``VRMAssetAdditions``). Empty for a plain glTF.
     public let expressionClips: [VRMExpressionClip]
     public let sceneIndex: Int
-    /// The nodes the scene hangs off.
     public let rootNodes: [Int]
     /// Every node of the document, by glTF node index.
     public let nodes: [Node]
@@ -42,7 +37,7 @@ public final class GLTFAsset: Sendable {
         public let parent: Int?
         public let children: [Int]
         public let restTransform: GLTFNodeTransform
-        /// The glTF mesh the node draws.
+        /// A glTF mesh index, not an index into ``GLTFAsset/meshes``.
         public let mesh: Int?
         public let skin: Int?
         /// The morph weights the node starts at: its own, else its mesh's. Nil for none.
@@ -64,9 +59,8 @@ public final class GLTFAsset: Sendable {
     /// first-person camera or not.
     public struct Mesh: Sendable {
         public let name: String
-        /// The glTF mesh.
+        /// A glTF mesh index.
         public let meshIndex: Int
-        /// The skin the vertices are bound to. Nil for a mesh drawn without one.
         public let skinIndex: Int?
         /// Whether the slots carry the triangles a first-person camera draws.
         public let cutsHead: Bool
@@ -102,7 +96,6 @@ public final class GLTFAsset: Sendable {
         self.images = images
     }
 
-    /// The mesh the node at `index` draws.
     public func mesh(drawnByNode index: Int) -> Mesh? {
         meshIndicesByNode[index].map { meshes[$0] }
     }
@@ -136,13 +129,11 @@ public final class GLTFAsset: Sendable {
 
     /// Reads a VRM's scene, with VRM's morph target sharing.
     ///
-    /// - Parameter preparesFirstPerson: whether to cut, out of every mesh VRM annotates
-    ///   `auto`, the triangles a first-person camera leaves out. The cut walks every skinned
-    ///   vertex and adds its triangles to the index buffers, so a renderer that never draws
-    ///   the model from its own eyes can leave it out; an `auto` mesh then draws whole in
+    /// - Parameter preparesFirstPerson: whether to cut the head's triangles out of every
+    ///   `auto` mesh. The cut walks every skinned vertex, so a renderer that never draws the
+    ///   model from its own eyes can skip it; an `auto` mesh then draws whole in
     ///   ``FirstPersonRenderMode/firstPerson`` too.
-    /// - Parameter additions: morph targets and expressions of the caller's own to read the
-    ///   model with.
+    /// - Parameter additions: the caller's own morph targets and expressions to add.
     public static func load(vrm: VRM, preparesFirstPerson: Bool = true,
                             additions: VRMAssetAdditions? = nil) async throws -> GLTFAsset {
         let reader = try GLTFAssetReader(document: vrm.document,

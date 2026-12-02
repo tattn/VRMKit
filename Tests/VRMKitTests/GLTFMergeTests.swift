@@ -270,17 +270,6 @@ struct GLTFMergeTests {
         #expect(throws: VRMError.self) { try document.append(source, under: 0) }
     }
 
-    @Test
-    func testAppendingUnderAMissingNodeChangesNothing() throws {
-        var document = try GLTFEditableDocument(data: GLTFSampleAsset.boxVertexColors.data)
-        let before = try document.serialize()
-
-        #expect(throws: VRMError.self) {
-            try document.append(try GLTFDocument(withURL: GLTFSampleAsset.triangle.url), under: 100_000)
-        }
-        #expect(try document.serialize() == before)
-    }
-
     /// Only the scene being appended is copied: another scene of the source would land in
     /// the target undrawn, at the size of a whole model.
     @Test
@@ -320,16 +309,16 @@ struct GLTFMergeTests {
         let source = try GLTFDocument(data: ambiguous, rootDirectory: GLTFSampleAsset.triangle.rootDirectory)
 
         #expect(throws: VRMError.self) { try document.append(source, under: 0) }
-        // Naming it is all it takes.
         #expect(throws: Never.self) { try document.append(source, sceneAt: 0, under: 0) }
     }
 
     @Test
-    func testAppendingASceneOutOfRangeFails() throws {
+    func testAppendingUnderAMissingNodeOrFromAMissingSceneChangesNothing() throws {
         var document = try GLTFEditableDocument(data: GLTFSampleAsset.boxVertexColors.data)
         let source = try GLTFDocument(withURL: GLTFSampleAsset.triangle.url)
         let before = try document.serialize()
 
+        #expect(throws: VRMError.self) { try document.append(source, under: 100_000) }
         #expect(throws: VRMError.self) { try document.append(source, sceneAt: 7, under: 0) }
         #expect(try document.serialize() == before)
     }
@@ -380,9 +369,8 @@ enum UnmergeableSource: CaseIterable, Sendable {
     /// A material extension the source never declared slips past the list of what a merge
     /// may carry, so the materials are checked as well.
     case undeclaredMaterialExtension
-    /// glTF has a document declare every extension it uses, so one carried without being
-    /// declared is read off the document itself rather than trusted: its indices would
-    /// come over pointing into the source's own arrays.
+    /// An extension used without being declared is read off the document rather than
+    /// trusted: its indices would come over pointing into the source's own arrays.
     case undeclaredNestedExtension
     /// A VRM 0.x model keeps a material's MToon settings in its root extension, so copying
     /// its nodes alone would strip their shading.

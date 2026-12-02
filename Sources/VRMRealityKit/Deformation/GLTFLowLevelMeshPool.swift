@@ -2,17 +2,15 @@
 import Metal
 import RealityKit
 
-/// The `LowLevelMesh`es every deformed mesh in the process draws, each lent to one
+/// The `LowLevelMesh`es of every deformed mesh in the process, each lent to one
 /// ``GLTFDeformedMesh`` at a time.
 ///
-/// On iOS devices RealityKit never gives the memory of a released `LowLevelMesh` back, so
+/// On iOS devices RealityKit never gives back the memory of a released `LowLevelMesh`, so
 /// meshes made per load and per snapshot would pile up until the app runs out of memory.
-/// A mesh whose lease is gone draws the next mesh of the same layout that fits in it instead.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 final class GLTFLowLevelMeshPool {
-    /// One mesh lent out, and the resource entities draw it through. The mesh returns to the
-    /// pool once nothing holds the lease.
+    /// The mesh returns to the pool once nothing holds the lease.
     final class Lease {
         let mesh: LowLevelMesh
         let resource: MeshResource
@@ -62,9 +60,8 @@ final class GLTFLowLevelMeshPool {
 
     private var entries: [Entry] = []
 
-    /// A mesh laid out as `descriptor` with at least its capacities, the smallest free one
-    /// when the pool has any. It has no parts, as a new mesh, but its buffers hold whatever
-    /// it last drew.
+    /// The smallest free mesh with `descriptor`'s layout and at least its capacities, or a new
+    /// one. It has no parts, but a reused mesh's buffers hold whatever it last drew.
     func lease(_ descriptor: LowLevelMesh.Descriptor) throws -> Lease {
         let layout = Layout(descriptor)
         let fitting = entries.indices.filter {

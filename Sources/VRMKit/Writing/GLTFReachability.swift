@@ -4,14 +4,11 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// Which of a glTF document's entries are still there for a reason, which tells
-/// ``GLTFEditableDocument/prune()`` what it may throw away.
+/// Which entries of a glTF document are still used, which tells
+/// ``GLTFEditableDocument/prune()`` what it may remove.
 ///
-/// An entry is drawn when a scene reaches it, which is what keeps bytes in the BIN buffer.
-/// A node is merely named when something points at it without drawing it, as a skin's
-/// joints or a humanoid bone are: naming keeps the node's entry and its transform, not the
-/// mesh it used to draw. References are read through ``GLTFReferences``, so the walk cannot
-/// fall behind what rewriting knows.
+/// An entry a scene reaches is drawn and keeps its bytes. A node something only names,
+/// like a skin joint or a humanoid bone, keeps its entry and transform but not its mesh.
 struct GLTFReachability {
     /// The entries the document still has a use for, by array.
     let live: [GLTFArray: Set<Int>]
@@ -59,8 +56,7 @@ private struct Walk {
         for index in indices(of: .scenes) {
             mark(index, in: .scenes)
         }
-        // A `VRMC_vrm_animation` document is not a model: what it describes is the
-        // humanoid it drives, so that is its hierarchy the way a scene is a model's.
+        // In a `VRMC_vrm_animation` document the humanoid it drives stands in for a scene.
         guard let vrma = json.object("extensions")?[GLTFExtension.vrmAnimation.rawValue] else { return }
         for (array, index, _) in references(of: [GLTFExtension.vrmAnimation.rawValue: vrma],
                                             GLTFReferences.rewritingRootExtensions) where array == .nodes {

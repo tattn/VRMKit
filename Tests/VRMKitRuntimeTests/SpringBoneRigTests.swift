@@ -3,6 +3,7 @@ import Testing
 import SIMDCompat
 import VRMKit
 @testable import VRMKitRuntime
+import VRMTestSupport
 
 /// The rig that swings a whole model's springs. It reads a node's transform through
 /// ``VRMRuntimeNode``, so a plain node stands in for the renderer's.
@@ -174,9 +175,7 @@ struct SpringBoneRigTests {
         let pushed = try tailPosition(collides: true)
         let free = try tailPosition(collides: false)
 
-        // Without the collider the tail hangs straight past it.
         #expect(simd_distance(free, colliderPosition) > radius + 0.2)
-        // With it the tail comes to rest on the collider instead.
         #expect(abs(simd_distance(pushed, colliderPosition) - radius) < 0.05)
     }
 
@@ -635,13 +634,7 @@ struct SpringBoneRigTests {
 
         // The node's own world transform is the plain product of the local
         // matrices above it, which is what a composed one has to land on.
-        #expect(composedChild.matrix.isApproximatelyEqual(to: child.worldMatrix))
-        #expect(composedGrandchild.matrix.isApproximatelyEqual(to: grandchild.worldMatrix))
-    }
-}
-
-private extension simd_float4x4 {
-    func isApproximatelyEqual(to other: simd_float4x4, tolerance: Float = 1e-5) -> Bool {
-        (0..<4).allSatisfy { simd_distance(self[$0], other[$0]) < tolerance }
+        #expect(composedChild.matrix.isApproximatelyEqual(to: child.worldMatrix, tolerance: 1e-5))
+        #expect(composedGrandchild.matrix.isApproximatelyEqual(to: grandchild.worldMatrix, tolerance: 1e-5))
     }
 }

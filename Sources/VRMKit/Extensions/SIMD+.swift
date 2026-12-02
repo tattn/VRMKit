@@ -38,13 +38,10 @@ package extension SIMD2 where Scalar == Float {
 
 package extension simd_quatf {
     /// The unit quaternion with the same orientation, or identity when the
-    /// vector holds no orientation at all. Decoding and interpolation both
-    /// produce off-unit values, and writing glTF needs unit ones.
+    /// vector holds none, since writing glTF needs unit quaternions.
     ///
-    /// Dividing by the largest component first is what lets a quaternion far
-    /// from unit length keep its orientation: squaring the components of one as
-    /// small as `(1e-4, 0, 0, 1e-4)`, or as large as `(1e30, 0, 0, 0)`, loses it
-    /// to underflow or overflow.
+    /// Dividing by the largest component first keeps the orientation of one far
+    /// from unit length, which squaring would lose to underflow or overflow.
     var safelyNormalized: simd_quatf {
         guard vector.x.isFinite, vector.y.isFinite,
               vector.z.isFinite, vector.w.isFinite else { return quat_identity_float }

@@ -14,8 +14,6 @@ extension SIMD4 where Scalar == Float {
 
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 extension GLTF.Node {
-    /// The node's local transform: its `matrix` when it has one, the TRS
-    /// properties otherwise, as the spec defines the two as alternatives.
     var localTransform: Transform {
         if let matrix {
             return Transform(matrix: matrix.simdMatrix)
@@ -37,8 +35,8 @@ extension GLTF.Matrix {
 }
 
 extension Array where Element == GLTFSampledTexture {
-    /// Why these textures cannot all draw through the one UV set and one UV transform
-    /// RealityKit gives a material, or nil when they can.
+    /// Why these textures cannot share the single UV set and UV transform RealityKit gives
+    /// a material, or nil when they can.
     func textureTransformConflict(selectedTexCoord: Int) -> String? {
         guard allSatisfy({ $0.texCoord == selectedTexCoord }) else {
             return "samples UV sets other than \(selectedTexCoord)"
@@ -51,8 +49,7 @@ extension Array where Element == GLTFSampledTexture {
     }
 }
 
-/// The glTF alpha-mode → RealityKit blending decision, shared by every
-/// material path: the built-in Unlit / PBR one and MToon's `CustomMaterial`.
+/// The glTF alpha mode → RealityKit blending decision, shared by the built-in and MToon materials.
 struct GLTFAlphaModeSettings {
     let isTransparent: Bool
     let opacityThreshold: Float?

@@ -31,8 +31,6 @@ inline void mtoonSurfaceImpl(realitykit::surface_parameters params)
     half4 rimSampler = mtoonSamplerParameter(textures, mtoonSamplerSlotRim);
 
     half4 uvAnimationMaskSampler = mtoonSamplerParameter(textures, mtoonSamplerSlotUvAnimationMask);
-    // UV animation time comes from RealityKit's per-frame uniforms; no CPU-side
-    // material update is required to advance the animation.
     float2 uv = mtoonAnimatedUV(textures,
                                 params.uniforms().time(),
                                 mtoonTextureUV(params.geometry().uv0()),
@@ -62,9 +60,7 @@ inline void mtoonSurfaceImpl(realitykit::surface_parameters params)
     float3 litColor = float3(baseSample.rgb * baseColorFactor.rgb);
     float3 shadeColor = float3(shadeSample.rgb * shadeColorFactor.rgb);
     float3 lightColor = float3(lightColorParameter.rgb);
-    // MToon equalizes GI between the raw normal-direction sample and a
-    // direction-independent one. GLTFEntity exposes a single uniform ambient
-    // color, so both samples are that color and the equalization is the identity.
+    // With a single uniform ambient color, MToon's GI equalization is the identity.
     float3 giColor = float3(giColorParameter.rgb);
 
     float3 direct = mtoonDirectLighting(litColor, shadeColor, shading, lightColor);
@@ -75,9 +71,8 @@ inline void mtoonSurfaceImpl(realitykit::surface_parameters params)
     // makes the whole rim term zero, so skip it.
     if (featureFlags.x > 0.5h || any(rimColorFactor.rgb > 0.0h)) {
         float3 rim = float3(0.0);
-        // `normal` and view_direction() are both world-space, which is what
-        // lets the matcap, the parametric rim and the shading term share one
-        // normal without any change of basis.
+        // `normal` and view_direction() are both world-space, so the matcap, rim and
+        // shading share one normal without a change of basis.
         float3 viewDirection = normalize(params.geometry().view_direction());
         if (featureFlags.x > 0.5h) {
             float2 matcapUV = mtoonTextureUV(mtoonMatcapUV(normal, viewDirection));
@@ -201,9 +196,8 @@ void mtoonOutlineGeometry(realitykit::geometry_parameters params)
         half4 uvAnimation = mtoonParameter(params.textures(), mtoonRowUvAnimation);
         half4 featureFlags = mtoonParameter(params.textures(), mtoonRowFeatureFlags);
         half4 uvAnimationMaskSampler = mtoonSamplerParameter(params.textures(), mtoonSamplerSlotUvAnimationMask);
-        // Computed locally for the width mask only: mtoonOutlineSurface applies
-        // the UV animation and transform itself, so writing the transformed UV
-        // back to uv0 would apply it twice.
+        // Not written back to uv0: mtoonOutlineSurface applies the UV animation and
+        // transform itself.
         float2 widthUV = mtoonVertexAnimatedUV(params.textures(),
                                                params.uniforms().time(),
                                                mtoonTextureUV(params.geometry().uv0()),

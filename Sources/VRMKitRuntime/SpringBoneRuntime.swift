@@ -74,9 +74,7 @@ package struct SpringBoneCollider {
     }
 }
 
-/// A collider as either version states one: a shape in the space of the node it hangs
-/// off. Only the renderer holds the scene graph, so it hands ``world(in:)`` the
-/// node's transform.
+/// A collider as either version states one: a shape in the space of the node it hangs off.
 package enum SpringBoneColliderShape: Equatable {
     case sphere(offset: SIMD3<Float>, radius: Float, inside: Bool = false)
     case capsule(offset: SIMD3<Float>, tail: SIMD3<Float>, radius: Float, inside: Bool = false)
@@ -137,7 +135,6 @@ package enum SpringBoneColliderShape: Equatable {
         return .capsule(offset: offset, tail: tail, radius: radius, inside: inside)
     }
 
-    /// Where the shape is, given where the node it hangs off is.
     package func world(in localToWorld: simd_float4x4) -> SpringBoneCollider {
         switch self {
         case .sphere(let offset, let radius, let inside):
@@ -256,8 +253,7 @@ package struct SpringBoneCenter {
 }
 
 /// One head and tail pair of a spring: the joint that swings, and the state carried
-/// from frame to frame. The scene graph stays outside, so the renderer swings a
-/// bone the same way.
+/// from frame to frame.
 package struct SpringBoneJoint {
     /// Where the tail lies at rest, in the joint's own space: where the stiffness pulls it.
     let boneAxis: SIMD3<Float>
@@ -311,8 +307,8 @@ package struct SpringBoneJoint {
     }
 
     /// Moves the tail and its last position `share` of the way along with `motion`, how a
-    /// partial center moved since the last step, as a spring's center carries all of it. Only
-    /// for a joint whose tails are kept in the world rather than in a spring's center.
+    /// partial center moved since the last step. Only for a joint whose tails are kept in
+    /// world space.
     mutating func carry(by motion: simd_float4x4, share: Float) {
         currentTail += (motion.multiplyPoint(currentTail) - currentTail) * share
         prevTail += (motion.multiplyPoint(prevTail) - prevTail) * share

@@ -109,9 +109,7 @@ struct VRMAnimationPlaybackTests {
         #expect(abs(instance.expression(for: .preset(.happy)) - 1.0) < 0.001)
         #expect(abs(instance.expression(for: .preset(.aa)) - 1.0) < 0.001)
 
-        // A `.vrma` states its gaze as the rotation of its look-at node, and a model whose
-        // look-at weighs expressions takes it as those weights. The fixture ends 30° to
-        // the model's own left, and Seed-san maps 90° onto 1.
+        // The fixture's gaze ends 30° to the model's left, and Seed-san's look-at maps 90° onto 1.
         #expect(gaze(of: entity).isApproximatelyEqual(to: SIMD2(30, 0), tolerance: 0.01))
         #expect(abs(instance.expression(for: .preset(.lookLeft)) - 1.0 / 3) < 0.001)
         #expect(instance.expression(for: .preset(.lookRight)) == 0)
@@ -153,8 +151,6 @@ struct VRMAnimationPlaybackTests {
         try instance.playAnimation(animation)
         entity.updateAnimations(deltaTime: 0.5)
 
-        // Retargeted, they stand at the target's own rest height, the rest of
-        // the motion scaled with them.
         let expected = SIMD3<Float>(0, restHeight, 0.75 / 1.9 * restHeight)
         #expect(worldPosition(of: hips, in: entity).isApproximatelyEqual(to: expected, tolerance: 0.002))
     }
@@ -192,10 +188,8 @@ struct VRMAnimationPlaybackTests {
         #expect(abs(instance.expression(for: .preset(.happy)) - 0.7) < 0.01)
         #expect(abs(simd_dot(thumb.transform.rotation, thumbRest)) < 0.999, "the thumb channel did not pose the thumb")
 
-        // The gaze turns the eye bones the model's own curves state, the angles meaning
-        // the model's own left whichever way its version faces. The fixture also turns
-        // both eye bones 30° around +X through channels a `.vrma` humanoid may not
-        // carry, which stay unretargeted, so what the eyes do is the gaze alone.
+        // The fixture also turns the eye bones through channels a `.vrma` humanoid may not
+        // carry, which stay unretargeted, so the eyes follow the gaze alone.
         #expect(gaze(of: entity).isApproximatelyEqual(to: SIMD2(30, 0), tolerance: 0.01))
         // Alicia maps 30° of gaze onto 10° of eye, and turns both toward its own left,
         // which is a turn about the model's up axis rather than the channels' +X.

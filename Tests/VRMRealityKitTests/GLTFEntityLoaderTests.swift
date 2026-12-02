@@ -29,9 +29,9 @@ struct GLTFEntityLoaderTests {
         #expect(entity.entity(forNodeAt: nodeIndex.rawValue)?.name == "plate")
     }
 
-    /// The loader keeps no scene cache, so it hands out independently animatable
-    /// copies of one scene: each deforms a mesh of its own from the vertex data the
-    /// last one built and binds joint entities of its own.
+    /// The loader keeps no scene cache, so each load is an independently animatable copy
+    /// with meshes and joint entities of its own. Its mesh templates are only cloned from,
+    /// so a load borrows the meshes its entity draws from the pool and no more.
     @Test
     func testReloadingASceneReusesItsMeshesAndBindsItsOwnJoints() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
@@ -64,7 +64,17 @@ struct GLTFEntityLoaderTests {
             #expect(old.deformedMesh?.source === new.deformedMesh?.source)
             #expect(new.deformedMesh?.jointTransforms != nil)
         }
-        // Each entity's bindings stay within its own graph.
+        #expect(!loader.resources.meshTemplates.isEmpty)
+        for template in loader.resources.meshTemplates.values {
+            #expect(template.modelEntitiesInHierarchy.allSatisfy { $0.model == nil && $0.deformedMesh == nil })
+        }
+        let borrowed = [first, second].map { entity in
+            entity.modelEntitiesInHierarchy.compactMap { $0.deformedMesh.map { ObjectIdentifier($0.lowLevelMesh) } }
+        }
+        #expect(borrowed[0].count == first.modelEntitiesInHierarchy.count)
+        #expect(Set(borrowed[0]).count == borrowed[0].count)
+        #expect(borrowed[1].count == borrowed[0].count)
+        #expect(Set(borrowed[0]).isDisjoint(with: borrowed[1]))
         for (entity, other) in [(first, second), (second, first)] {
             let binding = try #require(entity.skinBindings.first)
             let joints = binding.jointNodes.compactMap(entity.entity(forNodeAt:))
@@ -105,7 +115,6 @@ struct GLTFEntityLoaderTests {
         let longMeshWeights = try weighted(targetCount + 1, key: "weights", of: "meshes", at: meshIndex)
         await #expect(throws: VRMError.self) { try await GLTFEntityLoader(withData: longMeshWeights).loadEntity() }
 
-        // The same rewrite with the right length loads, and poses the mesh with the node's weights.
         let exact = try weighted(targetCount, key: "weights", of: "nodes", at: nodeIndex)
         let binding = try #require(try await GLTFEntityLoader(withData: exact, shaders: []).loadEntity().morphBindings[nodeIndex])
         #expect(binding.modelEntities.allSatisfy { $0.deformedMesh?.blendShapeWeights.count == targetCount })
@@ -142,9 +151,8 @@ struct GLTFEntityLoaderTests {
         }
     }
 
-    /// A required VRM extension has to be one the loader reads, not one it merely knows
-    /// the name of: a spec version it does not model is read as no spring bones at all,
-    /// which is the load `extensionsRequired` rules out.
+    /// A spec version the loader does not model reads as no spring bones at all, which
+    /// `extensionsRequired` rules out.
     @Test
     func testRequiredSpringBonesOfAnUnreadSpecVersionFailTheLoad() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
@@ -262,7 +270,6 @@ struct GLTFEntityLoaderTests {
 
         #expect(positions.count == 3)
         #expect(positions[2].isApproximatelyEqual(to: SIMD3<Float>(0, 5, 0)))
-        // The untouched vertices keep their base-buffer values.
         #expect(positions[1].isApproximatelyEqual(to: SIMD3<Float>(1, 0, 0)))
     }
 
@@ -375,7 +382,6 @@ struct GLTFEntityLoaderTests {
             #expect(entity.modelEntitiesInHierarchy.isEmpty)
             #expect(entity.entity(forNodeAt: 0) != nil)
         }
-        // The same fixture with its TRIANGLES mode intact does render.
         await #expect(try !TestSupport.loadEntity(.triangle).modelEntitiesInHierarchy.isEmpty)
     }
 
@@ -429,7 +435,7 @@ struct GLTFEntityLoaderTests {
         #expect(node.transform.translation.isApproximatelyEqual(to: SIMD3<Float>(1, 2, 3)))
         #expect(node.transform.scale.isApproximatelyEqual(to: SIMD3<Float>(2, 2, 2)))
 
-        // A matrix of any other length fails the parse, before the load.
+        // Any other length fails the parse.
         #expect(throws: VRMError.self) {
             try TestSupport.loader(.triangle) { json in
                 json["nodes"] = [["mesh": 0, "matrix": [1, 0, 0, 0]]]
@@ -779,13 +785,10 @@ struct GLTFEntityLoaderTests {
         }
         let node = try #require(vrmEntity.gltf.nodes.firstIndex { $0.mesh == meshIndex })
         let meshes = try #require(vrmEntity.morphBindings[node]?.modelEntities)
-        // The bind resolved to entities of the scene, not to a clone template.
         #expect(!meshes.isEmpty)
         #expect(meshes.allSatisfy { TestSupport.isDescendant($0, of: vrmEntity) })
 
         instance.setExpressions([clip.key: 1])
-        // The weight lands on the entities the bind resolved to, not on some other
-        // copy of the same mesh.
         #expect(meshes.allSatisfy { TestSupport.morphWeight(in: $0, targetIndex: binding.index) == 1 })
     }
 
@@ -809,8 +812,6 @@ struct GLTFEntityLoaderTests {
         let secondScene = try await loader.loadEntity(withSceneIndex: 1)
 
         #expect(firstScene !== secondScene)
-        // Neither scene may have had its nodes stolen by the other: both keep a
-        // full hierarchy, and no entity appears in both.
         #expect(!firstScene.children.isEmpty)
         #expect(firstScene.children.count == secondScene.children.count)
         let firstModels = Set(TestSupport.modelEntities(in: firstScene).map(ObjectIdentifier.init))
@@ -819,7 +820,6 @@ struct GLTFEntityLoaderTests {
         #expect(firstModels.count == secondModels.count)
         #expect(firstModels.isDisjoint(with: secondModels))
 
-        // Each scene drives its own runtime state.
         firstSceneInstance.setExpressions([.preset(.happy): 1])
         #expect(TestSupport.morphWeight(in: firstScene, targetIndex: 33) == 1)
         #expect(TestSupport.morphWeight(in: secondScene, targetIndex: 33) == 0)

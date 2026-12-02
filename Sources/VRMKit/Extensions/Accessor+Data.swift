@@ -61,10 +61,9 @@ package extension GLTF.Accessor {
         }
     }
 
-    /// The element size, rejecting the matrix layouts glTF pads. MAT2 / MAT3
-    /// columns are aligned to 4 bytes, so with small component types an element
-    /// is wider than its components, a layout no VRM asset uses and one the
-    /// readers would mis-slice.
+    /// The element size, rejecting MAT2 / MAT3 with small component types, whose
+    /// columns glTF pads to 4 bytes: no VRM asset uses them and the readers would
+    /// mis-slice them.
     func unpaddedVectorSize() throws -> Int {
         let (componentsPerVector, bytesPerComponent, vectorSize) = components()
         let columnCount: Int

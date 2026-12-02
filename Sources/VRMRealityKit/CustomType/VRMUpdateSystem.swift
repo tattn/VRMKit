@@ -2,23 +2,16 @@
 import Foundation
 import RealityKit
 
-/// Marks a ``VRMEntity`` as driven by ``VRMUpdateSystem``, which advances its
-/// skinning, constraints, and spring bones once per frame.
-///
-/// ``VRMEntity`` attaches this component to itself automatically; the public
-/// knob is ``VRMEntity/isAutomaticUpdateEnabled``, since the component does
-/// nothing on any other entity.
+/// Marks a ``VRMEntity`` as driven by ``VRMUpdateSystem``. ``VRMEntity`` attaches it
+/// itself; the public knob is ``VRMEntity/isAutomaticUpdateEnabled``.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 struct VRMUpdateComponent: Component {}
 
 /// Calls ``VRMEntity/update(deltaTime:)`` for every ``VRMEntity`` in the scene
 /// on each render frame.
 ///
-/// The system is registered automatically the first time a ``VRMEntity`` is
-/// created, so a model animates as soon as it is added to a scene, without any
-/// per-frame code on the caller's side. To pose the model from your own code at a
-/// fixed point of the frame, such as after its animations and before its spring
-/// bones, set it with ``VRMEntity/setUpdateHandler(_:at:)``.
+/// It is registered when the first ``VRMEntity`` is created. To pose the model at a fixed
+/// point of the frame, such as before its spring bones, use ``VRMEntity/setUpdateHandler(_:at:)``.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 public struct VRMUpdateSystem: System {
     /// Runs after the glTF animation tick, so a glTF model attached under a VRM model, such

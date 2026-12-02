@@ -10,14 +10,13 @@ public enum VRM: Sendable {
     case v1(VRM1)
 
     /// Parses in-memory VRM data. `rootDirectory` is the base directory for
-    /// external resources, which a model written as `.gltf` keeps beside itself.
+    /// external resources.
     public init(data: Data, rootDirectory: URL? = nil) throws {
         try self.init(document: GLTFDocument(data: data, rootDirectory: rootDirectory))
     }
 
-    /// Loads a `.vrm` file. External resources resolve relative to the file's
-    /// directory. The file stays mapped as ``GLTFDocument/init(withURL:)`` maps it, so
-    /// replace it rather than rewrite it in place while the model is loaded.
+    /// Loads a `.vrm` file. The file stays mapped as ``GLTFDocument/init(withURL:)``
+    /// maps it, so replace it rather than rewrite it in place while it is loaded.
     public init(withURL url: URL) throws {
         try self.init(document: try GLTFDocument(withURL: url))
     }
@@ -29,8 +28,8 @@ public enum VRM: Sendable {
     }
 #endif
 
-    /// Reads whichever version an already-loaded document holds. The document
-    /// is handed on rather than parsed again.
+    /// Reads whichever version an already-loaded document holds, without parsing
+    /// it again.
     public init(document: GLTFDocument) throws {
         switch try VRMSpecVersion(rootExtensions: try document.gltf.rootExtensions()) {
         case .v0: self = .v0(try VRM0(document: document))
@@ -40,8 +39,7 @@ public enum VRM: Sendable {
 
     // MARK: - Common Interface
 
-    /// The underlying glTF document, which carries the model's glTF and the
-    /// binary resources it is drawn from.
+    /// The underlying glTF document.
     public var document: GLTFDocument {
         switch self {
         case .v0(let vrm): return vrm.document

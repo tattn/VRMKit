@@ -5,12 +5,12 @@ import Foundation
 #endif
 import SIMDCompat
 
-/// The VRM 0.x MToon material property and ``MToonMaterialDescriptor``, mapped
-/// onto each other in both directions, following UniVRM's `MToon10Migrator`
-/// for reading and its inverse for writing.
+/// Maps the VRM 0.x MToon material property to and from
+/// ``MToonMaterialDescriptor``, following UniVRM's `MToon10Migrator` and its
+/// inverse.
 ///
-/// Both directions live here so that a value gaining a reading rule needs a
-/// writing rule in the same file; `MToonWritingTests` fails until it has one.
+/// Both directions live here so a new reading rule gets its writing rule;
+/// `MToonWritingTests` fails until it has one.
 package enum VRM0MToonProperty {
     package static func descriptor(property: VRM0.MaterialProperty,
                                    material: GLTF.Material) -> MToonMaterialDescriptor {
@@ -141,9 +141,8 @@ package enum VRM0MToonProperty {
     }
 }
 
-/// Unity writes a `vector` shader property as the four numbers of a colour or
-/// of a texture offset and scale pair, and a property it does not carry reads
-/// as the default the shader declares.
+/// Unity `vector` shader properties, where a missing one reads as the default
+/// the shader declares.
 private extension Dictionary where Key == String, Value == [Float] {
     func simd3(_ key: String) -> SIMD3<Float>? {
         self[key].map { SIMD3<Float>($0.element(at: 0, default: 0),
@@ -166,8 +165,7 @@ private extension Array where Element == Float {
 }
 
 private extension MToonOutlineWidthMode {
-    /// The `_OutlineWidthMode` Unity writes, which reading and writing share so
-    /// that the two cannot disagree about what a 1 or a 2 means.
+    /// The `_OutlineWidthMode` Unity writes, shared by reading and writing.
     var vrm0Code: Int {
         switch self {
         case .none: 0
@@ -222,9 +220,8 @@ package extension GLTF.Material.AlphaMode {
 
     /// The Unity render queue this mode is written under.
     ///
-    /// MToon draws a depth-writing transparent material before the rest of
-    /// them, so the two blend modes share a `RenderType` tag but not a queue:
-    /// UniVRM starts the depth-writing ones at 2501 and the others at 3000.
+    /// MToon draws depth-writing transparent materials first, so UniVRM queues
+    /// them from 2501 and the others from 3000 under the same `RenderType` tag.
     func vrm0RenderQueue(transparentWithZWrite: Bool) -> Int {
         switch self {
         case .MASK: 2450
@@ -273,9 +270,9 @@ package extension GLTF.Material.AlphaMode {
 // MARK: - Writing
 
 package extension VRM0MToonProperty {
-    /// The entry a material with no VRM 0.x settings of its own gets, telling the
-    /// 0.x runtime to render the glTF material unchanged. Every key
-    /// ``VRM0/MaterialProperty`` requires is present.
+    /// The entry for a material with no VRM 0.x settings, telling the 0.x
+    /// runtime to render the glTF material unchanged. It carries every key
+    /// ``VRM0/MaterialProperty`` requires.
     static func gltfShaderProperty(name: String?) -> JSONObject {
         property(name: name,
                  shader: .gltfShader,
@@ -287,8 +284,6 @@ package extension VRM0MToonProperty {
                  renderType: nil)
     }
 
-    /// The one place the typed Unity property maps become the JSON a VRM 0.x
-    /// `materialProperties` entry is written as.
     private static func property(name: String?,
                                  shader: VRM0.MaterialProperty.Shader,
                                  renderQueue: Int,
@@ -311,8 +306,7 @@ package extension VRM0MToonProperty {
 
     /// The VRM 0.x `materialProperties` entry, the inverse of
     /// ``descriptor(property:material:)``. `renderQueueOffsetNumber` is dropped,
-    /// having no counterpart a single material can carry, and UV state the format
-    /// cannot express is refused by ``validateVRM0RepresentableUV(of:)``.
+    /// and UV state VRM 0.x cannot express is refused.
     static func materialProperty(from descriptor: MToonMaterialDescriptor, name: String?) throws -> JSONObject {
         try validateVRM0RepresentableUV(of: descriptor)
         let shading = shadeShiftAndToony(shadingShiftFactor: descriptor.shadingShiftFactor,
@@ -385,7 +379,7 @@ package extension VRM0MToonProperty {
     }
 
     /// The `_ShadeShift` / `_ShadeToony` pair whose migration yields the given
-    /// shading factors, solving the reading direction back.
+    /// shading factors.
     static func shadeShiftAndToony(shadingShiftFactor: Float,
                                    shadingToonyFactor: Float) -> (shift: Float, toony: Float) {
         let rangeMin = -shadingShiftFactor + shadingToonyFactor - 1
@@ -408,8 +402,6 @@ package extension VRM0MToonProperty {
                 "texture \(texture.index) is rotated, and a VRM 0.x _MainTex transform holds no rotation"
             )
         }
-        // An absent transform counts as the identity it stands for, and a
-        // material with no textures has nothing to disagree about.
         let transforms = textures.map { $0.transform ?? .init() }
         guard let shared = transforms.first else { return }
         guard transforms.allSatisfy({ $0 == shared }) else {
@@ -419,7 +411,6 @@ package extension VRM0MToonProperty {
         }
     }
 
-    /// The Unity `_MainTex` offset and scale for a UV transform.
     private static func mainTextureVector(of transform: GLTFUVTransform?) -> [Float] {
         guard let transform else { return [0, 0, 1, 1] }
         return [transform.offset.x, 1 - transform.offset.y - transform.scale.y,

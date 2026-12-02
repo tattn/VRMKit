@@ -9,16 +9,14 @@ import VRMKit
 /// What changed in an instance since one renderer last read it, for that renderer to draw
 /// (``GLTFOutputReader``).
 public struct GLTFFrameOutput: Sendable {
-    /// The skin one node draws its mesh through, as posed: per joint, in the asset skin's
-    /// order, the joint's transform in the space of the node drawing the mesh times its
-    /// inverse bind matrix, which is what glTF skins a vertex with.
+    /// `jointMatrices` are, in the asset skin's order, each joint's transform in the space of
+    /// the node drawing the mesh times its inverse bind matrix.
     public struct SkinPose: Sendable {
         public let nodeIndex: Int
         public let skinIndex: Int
         public let jointMatrices: [simd_float4x4]
     }
 
-    /// How a node draws its mesh.
     public enum Visibility: Sendable, Equatable {
         case shown
         case hidden
@@ -50,11 +48,10 @@ public struct GLTFFrameOutput: Sendable {
     public init() {}
 }
 
-/// One model built from an asset, moving on its own: its pose, its animations and the
-/// morph weights its nodes draw with. It holds no renderer type and is bound to no actor:
-/// one owner drives it, from whichever thread that owner runs on.
+/// One model built from an asset, with its own pose, animations and morph weights. It is
+/// bound to no actor: one owner drives it, from whichever thread that owner runs on.
 ///
-/// A renderer reads what moved through a reader of its own (``makeOutputReader(solvesSkins:)``),
+/// Each renderer reads what moved through its own reader (``makeOutputReader(solvesSkins:)``),
 /// so any number of renderers can draw one instance.
 public class GLTFInstance {
     public let asset: GLTFAsset
@@ -150,7 +147,6 @@ public class GLTFInstance {
         return runtime
     }
 
-    /// Passes on what the animations set beyond the pose.
     func didAnimate(_ output: GLTFAnimationOutput) {
         for (node, weights) in output.morphWeights {
             guard let current = morphWeights(ofNode: node) else { continue }
@@ -160,13 +156,11 @@ public class GLTFInstance {
 
     // MARK: - Morph weights
 
-    /// The weights of every morph target of the mesh the node draws. Nil for a node drawing
-    /// no mesh with morph targets.
+    /// Nil for a node drawing no mesh with morph targets.
     public func morphWeights(ofNode node: Int) -> [Float]? {
         morphSlot(ofNode: node).map { morphWeightsBySlot[$0] }
     }
 
-    /// Sets the weights of every morph target of the mesh the node draws.
     public func setMorphWeights(_ weights: [Float], ofNode node: Int) {
         change { writeMorphWeights(weights, ofNode: node) }
     }
@@ -274,12 +268,10 @@ public class GLTFInstance {
     /// Adds what a subclass drives and has changed since `stamp` to an output.
     func addChanges(since stamp: UInt64, to output: inout GLTFFrameOutput) {}
 
-    /// Every node drawing a skinned mesh, in node order, with its skin.
     private lazy var skinnedNodes: [(node: Int, skinIndex: Int)] = asset.meshIndicesByNode
         .sorted { $0.key < $1.key }
         .compactMap { node, mesh in asset.meshes[mesh].skinIndex.map { (node, $0) } }
 
-    /// The skin of every node drawing a skinned mesh, as posed.
     func skinPoses() -> [GLTFFrameOutput.SkinPose] {
         skinnedNodes.map { node, skinIndex in
             let skin = asset.skins[skinIndex]
@@ -309,7 +301,6 @@ public class GLTFInstance {
 /// It holds its instance, which holds no reader, so a renderer stops reading by dropping it.
 public struct GLTFOutputReader {
     public let instance: GLTFInstance
-    /// Whether the outputs carry the skins.
     public let solvesSkins: Bool
     private var stamp: UInt64 = 0
     /// The pose's moves the skins were last solved at, nil before the first solve.

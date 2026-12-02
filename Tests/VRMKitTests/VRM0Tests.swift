@@ -88,22 +88,20 @@ struct VRM0Tests {
     /// which changes nothing, and the rest of the expression still loads.
     @Test
     func testBlendShapeGroupSkipsAMaterialValueWithoutAMaterial() throws {
-        let data = try GLBRewriter.rewritingJSON(of: VRMSampleAsset.aliciaSolid.data) { json in
-            guard var extensions = json.object("extensions"),
-                  var vrm = extensions.object("VRM"),
-                  var master = vrm.object("blendShapeMaster") else {
-                throw GLBRewriter.Error.invalidJSON
+        let data = try VRMSampleAsset.aliciaSolid.rewritingJSON { json in
+            json.withObject("extensions") { extensions in
+                extensions.withObject("VRM") { vrm in
+                    vrm.withObject("blendShapeMaster") { master in
+                        master.updateObject(at: 1, in: "blendShapeGroups") {
+                            $0["materialValues"] = .objects([
+                                ["propertyName": .string("_Color"), "targetValue": .numbers([1, 0, 0, 1])],
+                                ["materialName": .string("Alicia_face"), "propertyName": .string("_Color"),
+                                 "targetValue": .numbers([0, 1, 0, 1])],
+                            ])
+                        }
+                    }
+                }
             }
-            var groups = master.objects("blendShapeGroups")
-            groups[1]["materialValues"] = .objects([
-                ["propertyName": .string("_Color"), "targetValue": .numbers([1, 0, 0, 1])],
-                ["materialName": .string("Alicia_face"), "propertyName": .string("_Color"),
-                 "targetValue": .numbers([0, 1, 0, 1])],
-            ])
-            master["blendShapeGroups"] = .objects(groups)
-            vrm["blendShapeMaster"] = .object(master)
-            extensions["VRM"] = .object(vrm)
-            json["extensions"] = .object(extensions)
         }
         let group = try VRM0(data: data).blendShapeMaster.blendShapeGroups[1]
         #expect(group.materialValues.map(\.materialName) == ["Alicia_face"])
@@ -114,16 +112,12 @@ struct VRM0Tests {
     /// A thumbnail texture that is no index is left out, and the rest of the meta still loads.
     @Test
     func testMetaLeavesOutATextureThatIsNoIndex() throws {
-        let data = try GLBRewriter.rewritingJSON(of: VRMSampleAsset.aliciaSolid.data) { json in
-            guard var extensions = json.object("extensions"),
-                  var vrm = extensions.object("VRM"),
-                  var meta = vrm.object("meta") else {
-                throw GLBRewriter.Error.invalidJSON
+        let data = try VRMSampleAsset.aliciaSolid.rewritingJSON { json in
+            json.withObject("extensions") { extensions in
+                extensions.withObject("VRM") { vrm in
+                    vrm.withObject("meta") { $0["texture"] = .string("thumbnail") }
+                }
             }
-            meta["texture"] = .string("thumbnail")
-            vrm["meta"] = .object(meta)
-            extensions["VRM"] = .object(vrm)
-            json["extensions"] = .object(extensions)
         }
         let loaded = try VRM0(data: data)
         #expect(loaded.meta.texture == nil)
@@ -134,18 +128,16 @@ struct VRM0Tests {
     /// An annotation without its mesh annotates nothing, and the rest still load.
     @Test
     func testFirstPersonSkipsAnAnnotationWithoutAMesh() throws {
-        let data = try GLBRewriter.rewritingJSON(of: VRMSampleAsset.aliciaSolid.data) { json in
-            guard var extensions = json.object("extensions"),
-                  var vrm = extensions.object("VRM"),
-                  var firstPerson = vrm.object("firstPerson") else {
-                throw GLBRewriter.Error.invalidJSON
+        let data = try VRMSampleAsset.aliciaSolid.rewritingJSON { json in
+            json.withObject("extensions") { extensions in
+                extensions.withObject("VRM") { vrm in
+                    vrm.withObject("firstPerson") { firstPerson in
+                        firstPerson["meshAnnotations"] = .objects(
+                            firstPerson.objects("meshAnnotations") + [["firstPersonFlag": .string("Both")]]
+                        )
+                    }
+                }
             }
-            firstPerson["meshAnnotations"] = .objects(
-                firstPerson.objects("meshAnnotations") + [["firstPersonFlag": .string("Both")]]
-            )
-            vrm["firstPerson"] = .object(firstPerson)
-            extensions["VRM"] = .object(vrm)
-            json["extensions"] = .object(extensions)
         }
         let loaded = try VRM0(data: data)
         #expect(loaded.firstPerson?.meshAnnotations.count == vrm.firstPerson?.meshAnnotations.count)

@@ -56,9 +56,8 @@ struct BinaryGLTFTests {
             .unsignedElements(accessor.type) { component in (0..<components).map(component) }
     }
 
-    /// An accessor that overruns its buffer view fails the load rather than reading
-    /// out of bounds, and the extent computation must not trap: a hostile glTF can name
-    /// counts and strides whose product overflows Int.
+    /// An accessor overrunning its buffer view fails the load, and the extent computation
+    /// must not trap: a hostile glTF can name counts and strides whose product overflows Int.
     @Test
     func testElementsBeyondTheBufferAreRejected() {
         let data = Data([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])

@@ -1,10 +1,8 @@
 #ifndef MTOON_CORE_H
 #define MTOON_CORE_H
 
-// Pure VRMC_materials_mtoon 1.0 math. This header must stay free of
-// RealityKit types so that the MToon specification layer can be read and
-// verified independently of RealityKit-specific approximations, which live
-// in MToonRealityKit.h as realityKitApproximate* functions.
+// Pure VRMC_materials_mtoon 1.0 math, kept free of RealityKit types so it can be
+// verified apart from the realityKitApproximate* functions in MToonRealityKit.h.
 
 #include <metal_stdlib>
 
@@ -33,11 +31,9 @@ inline float3 mtoonIndirectLighting(float3 litColor, float3 giColor)
     return litColor * giColor;
 }
 
-// Matcap UV, in the specification's UV convention (v pointing up).
-//
-// The basis is built from the view direction rather than from a view matrix, so
-// `normal` and `viewDirection` only have to agree with each other. Both are
-// world-space here, the same space the rim and shading terms use.
+// Matcap UV, in the specification's UV convention (v pointing up). The basis is built
+// from the view direction rather than a view matrix, so `normal` and `viewDirection`
+// only have to share a space.
 // https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_materials_mtoon-1.0#matcap
 inline metal::float2 mtoonMatcapUV(float3 normal, float3 viewDirection)
 {

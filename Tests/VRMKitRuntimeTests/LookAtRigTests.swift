@@ -90,7 +90,8 @@ struct LookAtRigTests {
 
     // MARK: - Range maps
 
-    /// A map with no curve is the straight line VRM 1.0 states, holding past its input.
+    /// A map with no curve is the straight line VRM 1.0 states, holding past its input; one with
+    /// no input range moves nothing.
     @Test
     func testARangeMapScalesTheInputAngleAndHoldsPastIt() {
         let map = VRMLookAtPlan.RangeMap(inputMaxValue: 30, outputScale: 10)
@@ -99,6 +100,7 @@ struct LookAtRigTests {
         #expect(map.map(15) == 5)
         #expect(map.map(30) == 10)
         #expect(map.map(90) == 10)
+        #expect(VRMLookAtPlan.RangeMap(inputMaxValue: 0, outputScale: 10).map(45) == 0)
     }
 
     /// The 0.x curve every exporter writes is the straight line, so it maps as one.
@@ -135,12 +137,6 @@ struct LookAtRigTests {
         #expect(VRMLookAtPlan.RangeMap.Curve(flattened: values) == nil)
     }
 
-    /// A map stating no input range has nothing to scale, so it moves nothing.
-    @Test
-    func testARangeMapWithNoInputRangeMapsToNothing() {
-        #expect(VRMLookAtPlan.RangeMap(inputMaxValue: 0, outputScale: 10).map(45) == 0)
-    }
-
     // MARK: - A gaze stated as a rotation
 
     /// A `.vrma` states its gaze as a rotation, which reads as the angles it turns the
@@ -171,26 +167,29 @@ struct LookAtRigTests {
 
     /// The eye toward the gaze turns through the outer map and the one away through the
     /// inner, which is what keeps a pair of eyes from crossing. The maps swap sides for a
-    /// gaze the other way, the inner eye being whichever one turns toward the nose.
-    @Test
-    func testEachEyeTurnsThroughTheMapItsSideOfTheGazeCallsFor() {
-        let model = Model(forward: SIMD3(0, 0, 1))
-        let rig = Self.rig(model, Self.plan(applier: .bone))
+    /// gaze the other way, and a VRM 0.x model facing -z turns the same eyes for a gaze to
+    /// its own side.
+    @Test(arguments: [SIMD3<Float>(0, 0, 1), SIMD3<Float>(0, 0, -1)])
+    func testEachEyeTurnsThroughTheMapItsSideOfTheGazeCallsFor(forward: SIMD3<Float>) {
+        let model = Model(forward: forward)
+        let rig = Self.rig(model, Self.plan(applier: .bone, forward: forward))
         let up = SIMD3<Float>(0, 1, 0)
+        let left = simd_cross(up, forward)
+        let eyeHeight = SIMD3<Float>(0, 1.56, 0)
 
         // 45 degrees to the model's own left, level with the gaze origin.
-        rig.target = .position(SIMD3(1, 1.56, 1))
+        rig.target = .position(eyeHeight + left + forward)
         let result = rig.apply()
 
         #expect(isPosedBones(result))
-        #expect(abs(Self.angle(of: model.leftEye, about: up, from: SIMD3(0, 0, 1)) - 4) < 1e-3)
-        #expect(abs(Self.angle(of: model.rightEye, about: up, from: SIMD3(0, 0, 1)) - 2) < 1e-3)
+        #expect(abs(Self.angle(of: model.leftEye, about: up, from: forward) - 4) < 1e-3)
+        #expect(abs(Self.angle(of: model.rightEye, about: up, from: forward) - 2) < 1e-3)
 
-        rig.target = .position(SIMD3(-1, 1.56, 1))
+        rig.target = .position(eyeHeight - left + forward)
         _ = rig.apply()
 
-        #expect(abs(Self.angle(of: model.leftEye, about: up, from: SIMD3(0, 0, 1)) + 2) < 1e-3)
-        #expect(abs(Self.angle(of: model.rightEye, about: up, from: SIMD3(0, 0, 1)) + 4) < 1e-3)
+        #expect(abs(Self.angle(of: model.leftEye, about: up, from: forward) + 2) < 1e-3)
+        #expect(abs(Self.angle(of: model.rightEye, about: up, from: forward) + 4) < 1e-3)
     }
 
     /// Up and down are the same for both eyes, and pass through maps of their own.
@@ -212,23 +211,6 @@ struct LookAtRigTests {
         for eye in [model.leftEye, model.rightEye] {
             #expect(abs(Self.angle(of: eye, about: right, from: SIMD3(0, 0, 1)) + 1) < 1e-3)
         }
-    }
-
-    /// A VRM 0.x model faces the other way, so the same gaze to its own left is the same
-    /// turn of the same eye.
-    @Test
-    func testAModelFacingTheOtherWayTurnsItsEyesTheSameWay() {
-        let forward = SIMD3<Float>(0, 0, -1)
-        let model = Model(forward: forward)
-        let rig = Self.rig(model, Self.plan(applier: .bone, forward: forward))
-
-        // The model's own left is -x while it faces -z.
-        rig.target = .position(SIMD3(-1, 1.56, -1))
-        _ = rig.apply()
-
-        let up = SIMD3<Float>(0, 1, 0)
-        #expect(abs(Self.angle(of: model.leftEye, about: up, from: forward) - 4) < 1e-3)
-        #expect(abs(Self.angle(of: model.rightEye, about: up, from: forward) - 2) < 1e-3)
     }
 
     /// The gaze is measured in the head's own frame, so a turned head leaves the eyes to

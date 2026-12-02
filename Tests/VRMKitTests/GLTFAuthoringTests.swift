@@ -64,20 +64,23 @@ struct GLTFAuthoringTests {
         #expect(sampler.minFilter == .LINEAR_MIPMAP_LINEAR)
     }
 
-    /// A texture naming no sampler already repeats and filters as the reader likes, so
-    /// a sampler asking for that is not written.
+    /// A texture naming no sampler already repeats and filters as the reader likes, and a
+    /// material giving off nothing leaves the emission to glTF's default, so neither is written.
     @Test
-    func testASamplerAtItsDefaultsIsNotWritten() throws {
+    func testADefaultSamplerAndNoEmissionAreNotWritten() throws {
         var document = GLTFEditableDocument()
 
         let nodeIndex = try document.addMesh(.plate(material: .picture))
 
-        let saved = try GLTFDocument(data: try document.serialize())
+        let glb = try document.serialize()
+        let saved = try GLTFDocument(data: glb)
         let materialIndex = try #require(saved.primitive(onNodeAt: nodeIndex.rawValue).material)
         let written = try #require(saved.gltf.materials[safe: materialIndex])
         let textureIndex = try #require(written.pbrMetallicRoughness?.baseColorTexture?.index)
         #expect(saved.gltf.textures[textureIndex].sampler == nil)
         #expect(saved.gltf.samplers.isEmpty)
+        let json = try #require(String(data: glb, encoding: .isoLatin1))
+        #expect(!json.contains("emissive"))
     }
 
     /// A sampler naming only a filter leaves the wrapping unwritten.
@@ -95,33 +98,24 @@ struct GLTFAuthoringTests {
         #expect(sampler.index("magFilter") == GLTF.Sampler.MagFilter.NEAREST.rawValue)
     }
 
-    /// glTF requires the bounds of a position accessor, computed from the plate's corners.
     @Test
-    func testPositionAccessorCarriesTheBoundsGLTFRequires() throws {
+    func testAMeshWithoutAMaterialIsWrittenWithItsBoundsAndShortIndices() throws {
         var document = GLTFEditableDocument()
 
         let nodeIndex = try document.addMesh(.plate(material: nil))
 
         let saved = try GLTFDocument(data: try document.serialize())
         let primitive = try saved.primitive(onNodeAt: nodeIndex.rawValue)
-        let index = try #require(primitive.attributes[.POSITION])
-        let accessor = try #require(saved.gltf.accessors[safe: index])
-        #expect(accessor.min == [-0.5, -0.5, 0])
-        #expect(accessor.max == [0.5, 0.5, 0])
-    }
-
-    /// Four vertices cost half as much indexed as shorts.
-    @Test
-    func testSmallMeshesAreIndexedAsUnsignedShorts() throws {
-        var document = GLTFEditableDocument()
-
-        let nodeIndex = try document.addMesh(.plate(material: nil))
-
-        let saved = try GLTFDocument(data: try document.serialize())
-        let primitive = try saved.primitive(onNodeAt: nodeIndex.rawValue)
-        let index = try #require(primitive.indices)
-        let accessor = try #require(saved.gltf.accessors[safe: index])
-        #expect(accessor.componentType == .unsignedShort)
+        let positionIndex = try #require(primitive.attributes[.POSITION])
+        let positions = try #require(saved.gltf.accessors[safe: positionIndex])
+        #expect(positions.min == [-0.5, -0.5, 0])
+        #expect(positions.max == [0.5, 0.5, 0])
+        // Four vertices cost half as much indexed as shorts.
+        let indicesIndex = try #require(primitive.indices)
+        let indices = try #require(saved.gltf.accessors[safe: indicesIndex])
+        #expect(indices.componentType == .unsignedShort)
+        #expect(primitive.material == nil)
+        #expect(saved.gltf.materials.isEmpty)
     }
 
     @Test
@@ -181,28 +175,6 @@ struct GLTFAuthoringTests {
         #expect(saved.gltf.samplers[safe: samplerIndex]?.wrapS == .CLAMP_TO_EDGE)
     }
 
-    /// A material giving off nothing leaves the emission to glTF's default.
-    @Test
-    func testAMaterialGivingOffNothingWritesNoEmission() throws {
-        var document = GLTFEditableDocument()
-
-        try document.addMesh(.plate(material: .picture))
-
-        let json = try #require(String(data: try document.serialize(), encoding: .isoLatin1))
-        #expect(!json.contains("emissive"))
-    }
-
-    @Test
-    func testAMeshWithoutAMaterialAddsNone() throws {
-        var document = GLTFEditableDocument()
-
-        let nodeIndex = try document.addMesh(.plate(material: nil))
-
-        let saved = try GLTFDocument(data: try document.serialize())
-        #expect(saved.gltf.materials.isEmpty)
-        #expect(try saved.primitive(onNodeAt: nodeIndex.rawValue).material == nil)
-    }
-
     /// `materials: .mtoon` is the same choice `append` offers, so a plate added to a
     /// toon-shaded model is shaded like it.
     @Test
@@ -216,34 +188,6 @@ struct GLTFAuthoringTests {
         let material = try #require(saved.gltf.materials[safe: materialIndex])
         #expect(material.extensions?.materialsMToon != nil)
         #expect(saved.gltf.extensionsUsed.contains("VRMC_materials_mtoon") == true)
-    }
-
-    // MARK: - Placement
-
-    @Test
-    func testAMeshHangsUnderTheNodeItWasGiven() throws {
-        var document = try GLTFEditableDocument(data: VRMSampleAsset.seedSan.data)
-        let nodesBefore = try document.typed().nodes
-
-        let nodeIndex = try document.addMesh(.plate(material: nil), under: 0, name: "held")
-
-        let nodes = try document.typed().nodes
-        #expect(nodeIndex.rawValue == nodesBefore.count)
-        #expect(nodes[0].children?.contains(nodeIndex.rawValue) == true)
-        // Nothing that was there moved, so the VRM extensions still name it.
-        #expect(zip(nodesBefore, nodes).allSatisfy { $0.name == $1.name })
-    }
-
-    @Test
-    func testAddingAMeshUnderAMissingNodeChangesNothing() throws {
-        var document = GLTFEditableDocument()
-        let before = try document.serialize()
-
-        #expect(throws: VRMError.self) {
-            try document.addMesh(.plate(material: .picture), under: 7)
-        }
-
-        #expect(try document.serialize() == before)
     }
 
     // MARK: - Composition

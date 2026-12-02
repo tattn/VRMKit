@@ -75,11 +75,10 @@ public extension GLTF {
 }
 
 package extension GLTF {
-    /// glTF leaves `scene` optional, as UniVRM 0.x writes its models, so an asset of one
-    /// scene has nothing to name and one holding several says nothing about which to draw.
+    /// glTF leaves `scene` optional, and UniVRM 0.x leaves it out, so an asset holding
+    /// several scenes may say nothing about which to draw.
     ///
-    /// Kept apart from ``GLTF`` so the writing side, which works on raw JSON, resolves the
-    /// default scene by the same rule.
+    /// Static so the writing side, which works on raw JSON, uses the same rule.
     static func defaultSceneIndex(_ scene: Int?, among count: Int, of subject: String) throws -> Int {
         guard let index = scene else {
             guard count == 1 else {

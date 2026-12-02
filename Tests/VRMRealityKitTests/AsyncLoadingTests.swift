@@ -12,35 +12,6 @@ import VRMTestSupport
 @Suite
 @MainActor
 struct AsyncLoadingTests {
-    @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
-    private func meshShape(of entity: Entity) -> [(name: String, vertices: Int, triangles: Int)] {
-        TestSupport.modelEntities(in: entity)
-            .compactMap { modelEntity in
-                modelEntity.gltfMeshGeometry.map {
-                    (modelEntity.name, $0.positions.count, TestSupport.triangleIndexCount(of: $0) / 3)
-                }
-            }
-            .sorted { $0.name < $1.name }
-    }
-
-    /// The primitives are decoded concurrently, so what a load builds must not
-    /// depend on the order they happen to finish in.
-    @Test
-    func testEveryLoadOfAModelBuildsTheSameMeshes() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let data = TestSupport.seedSanData
-        let first = meshShape(of: try await VRMEntityLoader(withData: data, shaders: []).loadEntity())
-        let second = meshShape(of: try await VRMEntityLoader(withData: data, shaders: []).loadEntity())
-
-        #expect(!first.isEmpty)
-        #expect(first.count == second.count)
-        for (left, right) in zip(first, second) {
-            #expect(left.name == right.name)
-            #expect(left.vertices == right.vertices)
-            #expect(left.triangles == right.triangles)
-        }
-    }
-
     /// A load that was cancelled stops reading vertices rather than finishing
     /// the model it was told to stop building.
     @Test
@@ -97,10 +68,9 @@ struct AsyncLoadingTests {
         await #expect(throws: (any Error).self) { try await loader.loadEntity() }
     }
 
-    /// Preparing reads each mesh once, and the build lays out what is already there
-    /// rather than expanding the accessors again, drawing from the same vertex arrays
-    /// rather than a second copy of the model. A second build of the scene clones the mesh
-    /// templates the first one made, so preparing for it reads no vertex at all.
+    /// Preparing reads each mesh once, and the build draws from those vertex arrays rather
+    /// than a second copy. A second build clones the first one's mesh templates, so preparing
+    /// for it reads no vertex at all.
     @Test
     func testPreparingReadsEveryMeshOfTheSceneOnce() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }

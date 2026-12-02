@@ -12,14 +12,11 @@ package struct VRMFirstPersonPlan: Sendable {
     /// What the model annotates, under the index it annotates it by. glTF lets two nodes
     /// draw one mesh and VRM 1.0 annotates the node, so the versions cannot share a key.
     private enum Annotations: Sendable {
-        /// VRM 0.x, keyed by mesh index.
         case byMesh([Int: FirstPersonAnnotationType])
-        /// VRM 1.0, keyed by node index.
         case byNode([Int: FirstPersonAnnotationType])
     }
 
     private let annotations: Annotations
-    /// Skin index -> the joints of it the head draws through.
     private let headJointsBySkin: [Int: Set<UInt32>]
 
     package init(vrm: VRM, gltf: GLTF, hierarchy: GLTFNodeHierarchy) {

@@ -23,8 +23,7 @@ struct GLTFDeformationUniforms {
     var outputCount: UInt32
 }
 
-/// What every deformed mesh in the process shares: the device, the queue the
-/// deformation is submitted on, the compiled kernel, and the meshes drawn.
+/// The Metal state every deformed mesh in the process shares.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 final class GLTFDeformationContext {
@@ -35,15 +34,13 @@ final class GLTFDeformationContext {
     let emptyBuffer: MTLBuffer
     let meshes = GLTFLowLevelMeshPool()
 
-    /// Metal's API validation rejects a buffer shorter than one element of the argument it
-    /// is bound to, even one the kernel never reads, so the empty buffer holds the largest:
-    /// a joint matrix, which outgrows a deformed vertex.
+    /// Metal's API validation rejects a buffer shorter than one element of its argument,
+    /// even one the kernel never reads, so this fits the largest element.
     private static let emptyBufferLength = max(MemoryLayout<simd_float4x4>.stride, GLTFDeformedVertex.stride)
 
     private static var cached: Result<GLTFDeformationContext, Error>?
 
-    /// The shared context, made on first use. Failing to make one fails the load that
-    /// asked, and every load after it, the same way.
+    /// A failure to make it is cached, so every later load fails the same way.
     static func shared() throws -> GLTFDeformationContext {
         if let cached { return try cached.get() }
         let result = Result { try GLTFDeformationContext() }

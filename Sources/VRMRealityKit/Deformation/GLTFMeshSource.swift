@@ -5,12 +5,8 @@ import RealityKit
 import VRMKit
 import VRMKitRuntime
 
-/// What every instance of one merged mesh deforms from: the rest-pose attributes,
-/// the joint influences and the morph deltas, once on the GPU per document, and
-/// the layout of the `LowLevelMesh` each instance draws.
-///
-/// Built once per mesh template and shared by every entity cloned from it, across
-/// loads of the document.
+/// What every instance of one merged mesh deforms from, built once per mesh template and
+/// shared by every entity cloned from it across loads of the document.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 final class GLTFMeshSource {
@@ -38,14 +34,12 @@ final class GLTFMeshSource {
 
     let skin: Skin?
 
-    /// Whether anything moves the vertices: a static mesh is written once and never
-    /// dispatched.
+    /// A static mesh is written once and never dispatched.
     var isDeformable: Bool { skin != nil || geometry.hasBlendShapes }
 
-    /// The layout index of the buffer holding the texture coordinates, when the mesh has any.
     static let texcoordBufferIndex = 1
 
-    /// - Parameter vertices: `geometry` laid out, when the loader did so ahead; laid out here otherwise.
+    /// - Parameter vertices: `geometry` laid out ahead by the loader; laid out here when nil.
     init(geometry: GLTFMeshGeometry, vertices: GLTFMeshVertices? = nil, skeleton: MeshResource.Skeleton?,
          context: GLTFDeformationContext) throws {
         self.geometry = geometry

@@ -5,11 +5,8 @@ import RealityKit
 import VRMKit
 import VRMKitRuntime
 
-/// What one document resolves to, for as long as a loader holds it.
-///
-/// Everything here is derived from the document alone, so it belongs to no one load: a
-/// second load of the same model reads its meshes, materials and textures from here
-/// rather than building them again.
+/// What one document resolves to, for as long as a loader holds it. Everything here derives
+/// from the document alone, so a second load of the model reuses it rather than building again.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 final class GLTFResourceCache {
@@ -22,11 +19,8 @@ final class GLTFResourceCache {
     /// What to render a material the shader chain could not build as, or nil to fail the
     /// load with the shader's error.
     let materialFallback: (@MainActor (GLTFMaterialShaderContext, any Error) -> GLTFShadedMaterial?)?
-    /// See ``GLTFEntityLoader/maxTextureDimension``.
     let maxTextureDimension: Int?
-    /// See ``GLTFEntityLoader/outputColorSpace``.
     let outputColorSpace: GLTFOutputColorSpace
-    /// See ``GLTFEntityLoader/compensatesToneMapping``.
     let compensatesToneMapping: Bool
 
     static let gltfLogger = Logger(subsystem: "com.github.tattn.VRMKit", category: "glTF")
@@ -62,7 +56,6 @@ final class GLTFResourceCache {
         return reader
     }
 
-    /// Who the document's nodes hang off.
     func nodeHierarchy() throws -> GLTFNodeHierarchy {
         try reader().hierarchy
     }
@@ -150,7 +143,6 @@ final class GLTFResourceCache {
 }
 
 /// Reads one of the arrays a document indexes, refusing an index it does not hold.
-/// `subject` names what is read, for the message.
 func loadCached<T>(_ values: [T], at index: Int, of subject: String) throws -> T {
     guard values.indices.contains(index) else {
         throw VRMError._dataInconsistent(

@@ -36,16 +36,14 @@ package struct GLTFAnimationOutput {
     }
 }
 
-/// What a playback controller drives: one decoded animation bound to what it poses.
-/// glTF animations bind nodes by index; VRM animations retarget onto humanoid bones.
+/// One decoded animation bound to what it poses: glTF nodes by index, or VRM humanoid bones.
 package protocol GLTFAnimationApplying: AnyObject {
     /// Poses the bound nodes for `time` in `pose`, which notes the nodes that moved, and
     /// sets in `output` what the animation drives beyond the pose.
     func apply(at time: Float, to pose: GLTFPose, output: inout GLTFAnimationOutput)
 }
 
-/// Controls one running glTF or VRM animation, in the spirit of RealityKit's
-/// `AnimationPlaybackController`.
+/// Controls one running glTF or VRM animation.
 public final class GLTFAnimationPlaybackController {
     public let animation: GLTFAnimation
     /// Playback rate multiplier. A negative rate plays backwards, starting at the
@@ -123,7 +121,6 @@ public final class GLTFAnimationPlaybackController {
         apply(output: &output)
     }
 
-    /// Poses the model for the current time.
     func apply(output: inout GLTFAnimationOutput) {
         guard let pose = player?.pose else { return }
         runtime?.apply(at: Float(time), to: pose, output: &output)
@@ -135,8 +132,6 @@ public final class GLTFAnimationPlaybackController {
 package final class GLTFAnimationPlayer {
     package let pose: GLTFPose
     private var controllers: [GLTFAnimationPlaybackController] = []
-    /// Passes on what an apply set beyond the pose: the morph weights, the expressions and
-    /// the gaze.
     package var didApply: ((GLTFAnimationOutput) -> Void)?
     /// Called once a seek has posed the model outside a frame update, for the model to
     /// show the result.
@@ -173,7 +168,6 @@ package final class GLTFAnimationPlayer {
         return controller
     }
 
-    /// Moves every running animation on by `deltaTime` and poses the model for it.
     package func advance(deltaTime: TimeInterval) {
         var output = GLTFAnimationOutput()
         for controller in controllers {

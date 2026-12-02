@@ -314,44 +314,65 @@ struct MaterialShaderChainTests {
         #expect(try loader.material(withMaterialIndex: 0) is PhysicallyBasedMaterial)
         #expect(loader.makeAnimatableMaterialState(forMaterialIndex: 0) == nil)
         #expect(shader.callCounts[0] == 1)
-        // Only the failed material falls back; the rest render through the shader.
         #expect(try loader.material(withMaterialIndex: 1) is UnlitMaterial)
         #expect(loader.makeAnimatableMaterialState(forMaterialIndex: 1) != nil)
         #expect(entity.mtoonParameters(forMaterialIndex: 0) == nil)
     }
 
 #if !os(visionOS)
-    /// A document that merely *uses* `VRMC_materials_mtoon` renders a material
-    /// MToon cannot build through the rest of the chain, here the built-in
-    /// Unlit path, since the material is authored as MToon. A malformed MToon
-    /// extension is a rendering limitation, not a broken file, so the model still loads.
-    @Test
-    func testUnbuildableMToonMaterialFallsThroughWhenTheExtensionIsOptional() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let loader = try VRMEntityLoader(withData: Self.brokenMToonSeedSanData(isRequired: false))
+    /// What keeps MToon from drawing Seed-san's material 0.
+    enum UndrawableMToon: CaseIterable {
+        /// Its shade texture points past the end of the texture array.
+        case unbuildable
+        /// Its `specVersion` is one whose authored values cannot be read.
+        case unreadableVersion
+
+        func seedSanData(isRequired: Bool) throws -> Data {
+            try TestSupport.modifiedSeedSanMToonExtension(name: "\(self)-\(isRequired ? "required" : "used")",
+                                                          requiring: isRequired ? ["VRMC_materials_mtoon"] : []) { mtoon in
+                switch self {
+                case .unbuildable: mtoon["shadeMultiplyTexture"] = ["index": 9999]
+                case .unreadableVersion: mtoon["specVersion"] = "1.1"
+                }
+            }
+        }
+    }
+
+    /// A material MToon cannot draw falls through to the Unlit approximation when the document
+    /// merely *uses* `VRMC_materials_mtoon`: a malformed MToon extension is a rendering
+    /// limitation, not a broken file. An unreadable one is still MToon, so `.convertAll` does
+    /// not invent toon values over it either.
+    @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
+    @Test(arguments: [(UndrawableMToon.unbuildable, MToonShader.Source.authoredOnly),
+                      (.unreadableVersion, .authoredOnly),
+                      (.unreadableVersion, .convertAll)])
+    func testUndrawableMToonMaterialFallsThroughWhenTheExtensionIsOptional(_ undrawable: UndrawableMToon,
+                                                                           source: MToonShader.Source) async throws {
+        let loader = try VRMEntityLoader(withData: undrawable.seedSanData(isRequired: false),
+                                         shaders: [MToonShader(source: source)])
         let entity = try await loader.loadEntity()
         #expect(try loader.material(withMaterialIndex: 0) is UnlitMaterial)
         // The state goes with the material, so no expression bind keeps writing
         // parameter rows no shader reads.
         #expect(entity.mtoonParameters(forMaterialIndex: 0) == nil)
-        #expect(!TestSupport.modelEntities(in: entity).isEmpty)
+        #expect(try loader.material(withMaterialIndex: 1) is CustomMaterial, TestSupport.expectedCustomMaterialMessage)
     }
 
-    /// A generic glTF load honors `extensionsRequired`, so a document that cannot
-    /// be drawn without `VRMC_materials_mtoon` fails rather than approximating.
-    @Test
-    func testUnbuildableRequiredMToonMaterialFailsTheGLTFLoadAndFallsBackToTheDefaultMaterialInAVRM() async throws {
+    /// A generic glTF load honors `extensionsRequired`, so a document that cannot be drawn
+    /// without `VRMC_materials_mtoon` fails rather than approximating. A VRM is held to the
+    /// same requirement, so the material renders as the default material instead.
+    @Test(arguments: UndrawableMToon.allCases)
+    func testUndrawableRequiredMToonMaterialFailsTheGLTFLoadAndFallsBackToTheDefaultMaterialInAVRM(
+        _ undrawable: UndrawableMToon
+    ) async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let required = try Self.brokenMToonSeedSanData(isRequired: true)
+        let required = try undrawable.seedSanData(isRequired: true)
         await #expect(throws: (any Error).self) {
             try await GLTFEntityLoader(withData: required).loadEntity()
         }
-        // A VRM is held to the same requirement, so the material renders as the
-        // default material rather than an approximation.
         let vrmLoader = try VRMEntityLoader(withData: required)
         let entity = try await vrmLoader.loadEntity()
         #expect(try vrmLoader.material(withMaterialIndex: 0) is PhysicallyBasedMaterial)
-        // The rest of the model still renders as MToon.
         #expect(TestSupport.hasCustomMaterial(in: entity))
     }
 
@@ -378,15 +399,6 @@ struct MaterialShaderChainTests {
         // A VRM is held to the same requirement.
         #expect(try VRMEntityLoader(withData: modified).material(withMaterialIndex: 0)
             is PhysicallyBasedMaterial)
-    }
-
-    /// Seed-san with material 0's MToon shade texture pointing past the end of
-    /// the texture array, so building it as MToon fails.
-    private static func brokenMToonSeedSanData(isRequired: Bool) throws -> Data {
-        try TestSupport.modifiedSeedSanMToonExtension(name: "broken-mtoon-texture-\(isRequired ? "required" : "used")",
-                                                      requiring: isRequired ? ["VRMC_materials_mtoon"] : []) { mtoon in
-            mtoon["shadeMultiplyTexture"] = ["index": 9999]
-        }
     }
 
     /// `.convertAll` toon-shades a plain glTF: its PBR material renders through
@@ -454,51 +466,6 @@ struct MaterialShaderChainTests {
         let converted = try VRMEntityLoader(withData: TestSupport.seedSanData,
                                             shaders: [MToonShader(source: .convertAll)])
         #expect(try shadeColor(of: converted) == shadeColor(of: authored))
-    }
-
-    /// An unreadable MToon material is still MToon, so `.convertAll` leaves it to
-    /// the Unlit approximation rather than inventing toon values over it.
-    @Test
-    func testConvertAllLeavesUnreadableMToonVersionsAlone() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let futureVersion = try Self.seedSanDataWithMToonSpecVersion("1.1", isRequired: false)
-
-        for source in [MToonShader.Source.authoredOnly, .convertAll] {
-            let loader = try VRMEntityLoader(withData: futureVersion,
-                                             shaders: [MToonShader(source: source)])
-            let entity = try await loader.loadEntity()
-            #expect(try loader.material(withMaterialIndex: 0) is UnlitMaterial)
-            #expect(entity.mtoonParameters(forMaterialIndex: 0) == nil)
-            // Only the unreadable material drops out; the rest still convert.
-            #expect(try loader.material(withMaterialIndex: 1) is CustomMaterial,
-                    TestSupport.expectedCustomMaterialMessage)
-        }
-    }
-
-    /// A document that cannot be drawn without `VRMC_materials_mtoon` is not
-    /// drawable through the Unlit approximation either, so an unreadable MToon
-    /// version fails the generic glTF load.
-    @Test
-    func testUnreadableMToonVersionFailsTheGLTFLoadWhenTheExtensionIsRequired() async throws {
-        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
-        let required = try Self.seedSanDataWithMToonSpecVersion("1.1", isRequired: true)
-        await #expect(throws: (any Error).self) {
-            try await GLTFEntityLoader(withData: required).loadEntity()
-        }
-        // A VRM is held to the same requirement.
-        let vrmLoader = try VRMEntityLoader(withData: required)
-        _ = try await vrmLoader.loadEntity()
-        #expect(try vrmLoader.material(withMaterialIndex: 0) is PhysicallyBasedMaterial)
-    }
-
-    /// Seed-san with material 0's MToon `specVersion` replaced, so its authored
-    /// values cannot be read.
-    private static func seedSanDataWithMToonSpecVersion(_ specVersion: String,
-                                                        isRequired: Bool) throws -> Data {
-        try TestSupport.modifiedSeedSanMToonExtension(name: "mtoon-spec-\(specVersion)",
-                                                      requiring: isRequired ? ["VRMC_materials_mtoon"] : []) { mtoon in
-            mtoon["specVersion"] = .string(specVersion)
-        }
     }
 
     /// A VRM material without MToon data, which would fall back to Unlit / PBR

@@ -48,9 +48,8 @@ extension GLTF {
             case LINEAR = 9729
 
             /// Files in the wild put a `minFilter` mipmap constant in `magFilter`, and UniVRM
-            /// loads them, so such a value is read as the texel filter it names. A value that
-            /// names no filter is read as absent, so the default applies as for any
-            /// unknown enum value in a sampler.
+            /// loads them, so it reads as the texel filter it names. A value naming no filter
+            /// reads as absent.
             init?(lenientRawValue rawValue: Int) {
                 switch MinFilter(rawValue: rawValue) {
                 case .NEAREST, .NEAREST_MIPMAP_NEAREST, .NEAREST_MIPMAP_LINEAR:

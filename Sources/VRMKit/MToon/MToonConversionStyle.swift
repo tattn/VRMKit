@@ -5,15 +5,13 @@ import Foundation
 #endif
 import SIMDCompat
 
-/// How a standard Unlit / PBR glTF material converts into MToon, whether it is
-/// a renderer toon-shading a model that carries no MToon data of its own or a
-/// document being saved with MToon materials.
+/// How a standard Unlit / PBR glTF material converts into MToon, both when
+/// rendering and when saving.
 public struct MToonConversionStyle: Equatable, Sendable {
-    /// The canonical conversion style. Its MToon values come directly from the
-    /// specification defaults shared with authored MToon materials.
+    /// The canonical conversion style, built from the MToon specification defaults.
     ///
-    /// The initializer defaults to these rather than to the specification
-    /// constants, which are `package` and cannot appear in a public default.
+    /// The initializer defaults to these because the specification constants are
+    /// `package` and cannot appear in a public default.
     public static let defaultStyle = MToonConversionStyle(
         shadeColorScale: 0.8,
         shadingToonyFactor: MToonMaterialDescriptor.SpecDefault.shadingToonyFactor,

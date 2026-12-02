@@ -11,10 +11,8 @@ import VRMTestSupport
 @Suite
 @MainActor
 struct VRMFirstPersonTests {
-    /// glTF lets two nodes draw one mesh, and VRM 1.0 annotates the node rather
-    /// than the mesh, so one of the two may go in first person while the other
-    /// stays. What goes is the mesh, not the node drawing it, so the nodes hanging
-    /// off that one keep drawing.
+    /// VRM 1.0 annotates the node rather than the mesh, so of two nodes drawing one mesh one
+    /// may go in first person while the other stays, and what hangs off that one keeps drawing.
     @Test
     func testVRM1AnnotatesEachNodeDrawingAMeshOnItsOwn() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
@@ -117,7 +115,6 @@ struct VRMFirstPersonTests {
         let trimmed = try #require(try cut.first { try headlessIndexCount(of: $0) > 0 })
         let dropped = try #require(try cut.first { try headlessIndexCount(of: $0) == 0 })
 
-        // The trimmed mesh loses triangles without losing all of them.
         let whole = TestSupport.triangleIndexCount(of: try #require(trimmed.gltfMeshGeometry))
         let headless = try headlessIndexCount(of: trimmed)
         #expect(headless > 0)

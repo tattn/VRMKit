@@ -6,18 +6,13 @@ import Foundation
 import SIMDCompat
 import VRMKit
 
-/// The vertex data behind one model entity of a loaded glTF, as authored: the rest
-/// pose, before any skinning or morphing.
-///
-/// Plain arrays any renderer can upload, and where anything that needs to know where a
-/// vertex sits reads it. Every slot of the merged mesh shares the one vertex array and
-/// draws its own range of `indices`.
+/// The vertex data behind one model entity of a loaded glTF, in the rest pose before any
+/// skinning or morphing. Every slot shares the one vertex array and draws its own range of
+/// `indices`.
 public struct GLTFMeshGeometry: Sendable {
     /// One material slot of the merged mesh, built from one glTF primitive.
     public struct Slot: Sendable {
-        /// The vertices the slot's triangles reference.
         public let vertexRange: Range<Int>
-        /// Where the slot's triangles sit in ``GLTFMeshGeometry/indices``.
         public let indexRange: Range<Int>
         /// Where the triangles a first-person camera draws sit in
         /// ``GLTFMeshGeometry/indices``. Nil draws the slot whole; an empty range
@@ -262,9 +257,8 @@ public struct GLTFBounds: Equatable, Sendable {
 /// The POSITION deltas of every morph target over every vertex of a mesh: target-major,
 /// three packed floats per vertex.
 ///
-/// Kept once, in memory mapped a whole number of pages long, so that a renderer can hand
-/// it to the GPU without copying it (Metal's `makeBuffer(bytesNoCopy:)`) as long as it holds
-/// on to this object. Metal takes such memory only from the virtual memory system: the iOS
+/// Kept in mapped pages so a renderer can hand it to Metal's `makeBuffer(bytesNoCopy:)` while
+/// it holds this object. Metal takes such memory only from the virtual memory system: the iOS
 /// simulator crashes on a `malloc` block even when it is page-aligned.
 public final class GLTFBlendShapeOffsetBuffer: @unchecked Sendable {
     public let targetCount: Int

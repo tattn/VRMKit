@@ -1,10 +1,9 @@
 import SIMDCompat
 import VRMKit
 
-/// The rest pose a glTF node hierarchy describes before any animation runs, in
-/// world space. VRM animation retargeting is defined against it: both the
-/// animation's skeleton and a VRM model's humanoid rest in T-pose, and their
-/// rest orientations are what re-expresses one's local rotations in the other.
+/// The world-space rest pose of a glTF node hierarchy. VRM animation retargeting is defined
+/// against it: both skeletons rest in T-pose, and their rest orientations re-express one's
+/// local rotations in the other.
 package struct GLTFRestPose: Sendable {
     private let hierarchy: GLTFNodeHierarchy
     private let worlds: [simd_float4x4]
@@ -37,7 +36,6 @@ package struct GLTFRestPose: Sendable {
         hierarchy.parent(at: index)
     }
 
-    /// The node's rest transform in world space, its parents' folded in.
     package func worldMatrix(at index: Int) -> simd_float4x4 {
         contains(index) ? worlds[index] : matrix_identity_float4x4
     }

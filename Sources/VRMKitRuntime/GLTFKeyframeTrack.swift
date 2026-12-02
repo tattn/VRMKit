@@ -88,10 +88,8 @@ extension Array: GLTFAnimatableValue where Element == Float {
     }
 }
 
-/// One decoded glTF animation sampler: keyframe times and values, evaluated at
-/// an arbitrary time. Inputs outside the keyframe range clamp to the first /
-/// last keyframe, as the spec prescribes, and its invariants are checked once
-/// at construction rather than on every evaluation.
+/// One decoded glTF animation sampler. Times outside the keyframe range clamp to the
+/// first / last keyframe, as the spec prescribes.
 package struct GLTFKeyframeTrack<Value: GLTFAnimatableValue> {
     package let times: [Float]
     package let interpolation: GLTF.Animation.Sampler.Interpolation

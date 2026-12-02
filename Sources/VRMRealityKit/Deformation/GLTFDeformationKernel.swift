@@ -1,10 +1,8 @@
 #if canImport(RealityKit)
 /// The compute kernel that skins and morphs a mesh into its `LowLevelMesh` vertex buffer.
 ///
-/// Compiled at runtime rather than shipped in the MToon metallibs: it is plain Metal
-/// with no RealityKit shader dependency, so it compiles on every platform the package
-/// renders on, visionOS included, and stays one source with the Swift side that lays
-/// out its buffers (``GLTFDeformationContext``).
+/// Compiled at runtime rather than shipped in the MToon metallibs: it has no RealityKit
+/// shader dependency, so it compiles on every platform, visionOS included.
 enum GLTFDeformationKernel {
     static let functionName = "gltfDeformVertices"
 

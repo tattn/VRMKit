@@ -51,13 +51,9 @@ struct MToonOutlineRenderingTests {
         image[image.count / 2].count(where: isDrawn)
     }
 
-    /// Neither width mode inherits the model-to-world scale: a screen-space width is
-    /// a fraction of the screen and a world-space one a distance in meters, so
-    /// doubling the entity leaves the outline exactly as thick. Squashing it moves
-    /// the normals the outline is pushed along, but not the band either. MToon
-    /// measures a screen-space width against the screen *height*, and the camera
-    /// frames the same height either way, so widening the viewport must not change
-    /// the sideways band.
+    /// Neither width mode inherits the model-to-world scale, so scaling or squashing the entity
+    /// leaves the band as thick. MToon measures a screen-space width against the screen
+    /// *height*, so widening the viewport must not change the sideways band either.
     @Test
     func testOutlineWidthIgnoresEntityScaleAndIsMeasuredAgainstScreenHeight() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *), OffscreenRenderer.isAvailable,
@@ -155,10 +151,8 @@ struct MToonOutlineRenderingTests {
         #expect(silhouetteWidth(outlined) > 0, "the outline was culled with the bounding box it reaches outside of")
     }
 
-    /// A screen-coordinate width holds its on-screen size at any distance, so far
-    /// from a perspective camera its world-space offset grows toward the mesh radius
-    /// that sizes the culling margin. It stays within that radius here, so the pass
-    /// must survive culling at the frustum edge like the world one.
+    /// Far from a perspective camera a screen-coordinate width's world offset grows toward
+    /// the mesh radius that sizes the culling margin; within it, the pass must survive culling.
     @Test
     func testScreenCoordinateOutlineSurvivesCullingAtTheFrustumEdgeFarAway() async throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *), OffscreenRenderer.isAvailable,

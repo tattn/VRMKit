@@ -6,10 +6,9 @@ import Foundation
 
 /// A glTF document that can be edited and written back out as a GLB.
 ///
-/// Editing works on the parsed JSON rather than on ``GLTF``, which covers only
-/// the fields VRMKit reads, so an edit changes nothing but what it was asked to.
-/// Loading pulls every resource into a single BIN buffer, so a `.gltf` with
-/// external files or data URIs saves as one self-contained GLB.
+/// Edits work on the parsed JSON rather than ``GLTF``, so fields VRMKit does not
+/// model survive. Loading pulls every resource into a single BIN buffer, so the
+/// result saves as a self-contained GLB.
 public struct GLTFEditableDocument {
     var json: JSONObject
 
@@ -17,8 +16,7 @@ public struct GLTFEditableDocument {
     /// is derived when a snapshot is requested, so the two cannot fall out of sync.
     var binary: Data
 
-    /// An empty glTF 2.0 document, which holds not even a scene: adding the
-    /// first node is what gives it one.
+    /// An empty glTF 2.0 document with no scene; adding the first node gives it one.
     public init() {
         json = ["asset": ["version": "2.0"]]
         binary = Data()
@@ -83,7 +81,6 @@ extension GLTFEditableDocument {
         declare(required, in: "extensionsRequired")
     }
 
-    /// The root `extensions` object, empty for a document carrying none.
     var rootExtensions: JSONObject { json.object("extensions") ?? [:] }
 
     /// The object of the root extension `name`, or nil when the document carries
@@ -92,9 +89,8 @@ extension GLTFEditableDocument {
         try rootExtensions.requiredObject(name, of: "extensions")
     }
 
-    /// Writes through to the object of the root extension `name`, leaving every
-    /// other field of it as it was. A document carrying no such extension is
-    /// given one and declares it.
+    /// Edits the object of the root extension `name` in place, adding and declaring
+    /// the extension when the document carries none.
     @discardableResult
     mutating func updateRootExtension<T>(_ name: String, _ body: (inout JSONObject) throws -> T) throws -> T {
         let existing = try rootExtensionObject(name)
@@ -128,9 +124,8 @@ extension GLTFEditableDocument {
         return snapshot
     }
 
-    /// Runs `body` so that it either takes effect whole or not at all. A document
-    /// is a value, so the whole of it is the snapshot, and copy on write means
-    /// nothing is copied unless the failed edit had already written.
+    /// Runs `body` so that it either takes effect whole or not at all. Copy on write
+    /// keeps the saved snapshot free until the edit writes.
     mutating func atomically<T>(_ body: (inout GLTFEditableDocument) throws -> T) throws -> T {
         let saved = self
         do {

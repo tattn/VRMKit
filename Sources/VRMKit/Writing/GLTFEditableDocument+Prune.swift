@@ -5,16 +5,12 @@ import Foundation
 #endif
 
 extension GLTFEditableDocument {
-    /// Takes out everything the document has stopped drawing, and says how many
-    /// BIN bytes that reclaimed and where the entries it kept ended up.
+    /// Removes everything the document no longer draws, such as what ``detachNode(at:)``
+    /// left behind, and reports the BIN bytes reclaimed and where kept entries moved.
     ///
-    /// ``detachNode(at:)`` leaves the meshes and textures a subtree drew where they were,
-    /// and this takes those bytes back. ``GLTFReachability`` decides what stays: a node
-    /// something still names keeps its transform without the mesh it drew, but a pruned
-    /// detached subtree can no longer be drawn again with ``moveNode(at:to:)``.
-    ///
-    /// A document declaring an extension whose references this package cannot follow is
-    /// refused rather than pruned.
+    /// A node something still names keeps its transform without its mesh, so a pruned
+    /// detached subtree can no longer be drawn again with ``moveNode(at:to:)``. A document
+    /// carrying an extension whose references this package cannot follow is refused.
     @discardableResult
     public mutating func prune() throws -> GLTFPruneResult {
         try validatePrunable()
@@ -46,9 +42,8 @@ extension GLTFEditableDocument {
         return GLTFPruneResult(reclaimedByteCount: reclaimed, moved: compaction.moved)
     }
 
-    /// Stops declaring `KHR_mesh_quantization` once no vertex attribute is stored the way only it
-    /// allows: a renderer without the extension can then load what is left, as after the
-    /// quantized morph targets of a mesh have been dropped.
+    /// Stops declaring `KHR_mesh_quantization` once no attribute needs it, so a renderer
+    /// without the extension can load what is left.
     private static func undeclareUnusedMeshQuantization(in json: inout JSONObject) {
         let name = GLTFExtension.meshQuantization.rawValue
         guard json.carriedExtensions().contains(name) else { return }
@@ -89,8 +84,7 @@ extension GLTFEditableDocument {
         entries.isEmpty ? nil : .objects(entries)
     }
 
-    /// What the walk cannot follow is what pruning would erase, so a document
-    /// carrying it is refused, as one spread over several buffers is.
+    /// Refuses what the walk cannot follow, since pruning would erase it.
     private func validatePrunable() throws {
         try GLTFReferences.validateIndices(of: json)
         let unsupported = json.carriedExtensions().subtracting(GLTFExtension.prunable)
@@ -101,8 +95,7 @@ extension GLTFEditableDocument {
             )
         }
         // A document naming no scene draws nothing, so it is refused rather than
-        // emptied. A `VRMC_vrm_animation` is the exception, since what it drives
-        // stands in for a scene.
+        // emptied, unless `VRMC_vrm_animation` stands in for the scene.
         guard json.count(.scenes) != 0
             || json.count(.nodes) == 0
             || json.object("extensions")?[GLTFExtension.vrmAnimation.rawValue] != nil else {
@@ -206,15 +199,14 @@ extension GLTFEditableDocument {
     }
 }
 
-/// Where each entry a document keeps lands once the ones it has stopped using
-/// are taken out of the arrays.
+/// Where each kept entry lands once unused ones are taken out.
 private struct GLTFCompaction {
     /// The old indices each array keeps, in order.
     private var keeping: [GLTFArray: [Int]] = [:]
     /// The new index of each old one, and no entry at all for what went.
     private(set) var moved: [GLTFArray: [Int: Int]] = [:]
-    /// The nodes still drawing, which is what a binding to what a node draws asks
-    /// about rather than whether the node itself survived.
+    /// The nodes still drawn, which `.drawnSubject` references check rather than
+    /// whether the node itself survived.
     private let drawn: Set<Int>
 
     init(of json: JSONObject, keeping reachability: GLTFReachability) {

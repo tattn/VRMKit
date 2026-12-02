@@ -6,16 +6,12 @@ import Foundation
 import VRMKit
 
 /// What reading a VRM adds to reading a generic glTF: the VRM extensions it implements,
-/// VRM 0.x material properties, the first-person cut and VRM's morph target sharing. It
-/// describes the document rather than any one load, so one is made per document.
-///
-/// What a VRM adds on top of the scene, the humanoid, the expressions, the constraints
-/// and the spring bones, is ``VRMInstance``'s.
+/// VRM 0.x material properties, the first-person cut and VRM's morph target sharing, made
+/// once per document. What a VRM adds on top of the scene is ``VRMInstance``'s.
 package final class VRMAssetProfile: Sendable {
     package let vrm: VRM
     /// Whether `auto` meshes are cut for a first-person camera.
     package let preparesFirstPerson: Bool
-    /// What the caller adds to what the document states.
     package let additions: VRMAssetAdditions?
     private let firstPersonPlan = Locked<VRMFirstPersonPlan?>(nil)
 
@@ -103,7 +99,6 @@ package final class VRMAssetProfile: Sendable {
         vrm.expressionClips + (additions?.expressions ?? [])
     }
 
-    /// `mesh` with the targets the caller adds to it.
     package func adding(to mesh: GLTFAsset.Mesh) -> GLTFAsset.Mesh {
         guard let additions else { return mesh }
         let targets = additions.morphTargets(mesh)
@@ -138,7 +133,6 @@ package final class VRMAssetProfile: Sendable {
         }
     }
 
-    /// The VRM 0.x Unity material property describing the material at `index`.
     package func vrm0MaterialProperty(atMaterialIndex index: Int) -> VRM0.MaterialProperty? {
         vrm.vrm0MaterialProperty(at: index)
     }

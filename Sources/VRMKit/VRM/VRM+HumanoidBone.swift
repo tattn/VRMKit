@@ -25,9 +25,8 @@ public extension VRM {
 }
 
 package extension VRM {
-    /// The node a first-person camera and the gaze hang off. VRM 0.x names the
-    /// bone itself, falling back to the humanoid head where it names none, which
-    /// is all VRM 1.0 states.
+    /// The node a first-person camera and the gaze hang off: VRM 0.x's own
+    /// `firstPersonBone`, or else the humanoid head.
     func headNode(in gltf: GLTF) -> Int? {
         let bone: Int?
         switch self {
@@ -39,8 +38,7 @@ package extension VRM {
 }
 
 public extension VRM0.Humanoid {
-    /// The node each bone the rig names is mapped to. VRM 0.x writes its rig
-    /// as name / node pairs, so this is where it takes a VRM 1.0 rig's shape.
+    /// The node each bone the rig names is mapped to, in the shape of a VRM 1.0 rig.
     var boneNodes: [HumanoidBone: Int] {
         humanBones.reduce(into: [:]) { nodes, humanBone in
             guard let bone = humanBone.humanoidBone else { return }

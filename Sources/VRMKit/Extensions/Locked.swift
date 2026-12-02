@@ -10,9 +10,8 @@ import Musl
 
 /// A value only one thread reads or writes at a time.
 ///
-/// `Mutex` and `OSAllocatedUnfairLock` both say this better, and both ask for a
-/// deployment target past the one this package supports. A pthread mutex rather than
-/// `NSLock`, which only full Foundation has (it brings ICU with it off Apple platforms).
+/// `Mutex` and `OSAllocatedUnfairLock` need a newer deployment target, and `NSLock`
+/// needs full Foundation, which brings ICU with it off Apple platforms.
 package final class Locked<Value>: @unchecked Sendable {
     // On the heap, because a pthread mutex must not move once initialized.
     private let mutex = UnsafeMutablePointer<pthread_mutex_t>.allocate(capacity: 1)

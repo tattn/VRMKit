@@ -1,10 +1,7 @@
 import SIMDCompat
 
-/// The ranges a spring bone parameter is read and written in, so that adding a spring
-/// and swinging one agree about what the simulation can take.
-///
-/// VRM 1.0 states them in its schema; VRM 0.x states none, so these are the ranges
-/// its runtime behaves in.
+/// The ranges a spring bone parameter is read and written in, so adding a spring and
+/// simulating one agree. VRM 0.x states none, so its runtime's ranges are used.
 package enum VRMSpringBoneParameters {
     /// NaN spreads from one tail to every position it is measured against, and a
     /// negative stiffness or radius pulls the wrong way.

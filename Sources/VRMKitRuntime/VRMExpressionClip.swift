@@ -121,8 +121,7 @@ public struct VRMExpressionClip: Sendable {
 }
 
 public extension VRM {
-    /// Every expression the model states, in the order it states them, whichever VRM
-    /// version wrote them.
+    /// Every expression the model states, in the order it states them.
     var expressionClips: [VRMExpressionClip] {
         switch self {
         case .v0(let vrm0): Self.clips(vrm0)

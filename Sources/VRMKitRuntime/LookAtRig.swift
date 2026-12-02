@@ -24,23 +24,17 @@ extension LookAtTarget {
     }
 }
 
-/// What one look-at solve produced.
 package enum LookAtResult {
     /// The gaze has not moved since the last solve, so nothing was written.
     case unchanged
     /// An eye bone was turned, so a renderer knows its skin pose is stale.
     case posedBones
-    /// The look-at expression weights to apply.
     case weights([ExpressionKey: Float])
 }
 
-/// The gaze of one model: the angles from the eyes to what they follow, and the eye
-/// rotations or expression weights VRM makes of them.
-///
-/// A bone look-at needs nothing but the eyes, so the rig turns them itself; an
-/// expression look-at hands its weights back for the renderer to apply.
+/// The gaze of one model. A bone look-at needs nothing but the eyes, so the rig turns them
+/// itself; an expression look-at hands its weights back for the renderer to apply.
 package final class LookAtRig<Node: VRMRuntimeNode> where Node.RuntimeNode == Node {
-    /// One eye and everything turning it needs, the rest pose read once at set-up.
     private struct Eye {
         let node: Node
         let isLeft: Bool
@@ -51,8 +45,7 @@ package final class LookAtRig<Node: VRMRuntimeNode> where Node.RuntimeNode == No
         let parentToHead: simd_quatf
     }
 
-    /// What a model stating a look-at gives the rig, held together since a model stating
-    /// none has none of it.
+    /// Held together since a model stating no look-at has none of it.
     private struct Gaze {
         let plan: VRMLookAtPlan
         let axes: LookAtAxes
@@ -107,8 +100,7 @@ package final class LookAtRig<Node: VRMRuntimeNode> where Node.RuntimeNode == No
                                     eyes: eyes))
     }
 
-    /// Aims the gaze at ``target``, turning the eye bones itself where the model states a
-    /// bone look-at. A gaze that has not moved since the last call writes nothing.
+    /// A gaze that has not moved since the last call writes nothing.
     package func apply() -> LookAtResult {
         guard let gaze else { return .unchanged }
         let angles = solveAngles(gaze)
@@ -142,7 +134,7 @@ package final class LookAtRig<Node: VRMRuntimeNode> where Node.RuntimeNode == No
         }
     }
 
-    /// Turns both eyes, and answers whether either of them actually moved.
+    /// Returns whether either eye moved.
     private func turnEyes(_ gaze: Gaze, yaw: Float, pitch: Float) -> Bool {
         let plan = gaze.plan
         // Up and down are the same for either eye; only the horizontal maps swap, an eye

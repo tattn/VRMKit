@@ -5,11 +5,9 @@ import RealityKit
 /// `CustomMaterial`s initialized once per process and handed out as copies, for a
 /// ``GLTFMaterialShader`` that makes its materials per load.
 ///
-/// RealityKit keeps what it builds for every `CustomMaterial` it initializes, through
-/// `init(surfaceShader:geometryModifier:lightingModel:)` and `init(from:surfaceShader:geometryModifier:)`
-/// alike, for the life of the process, about 200 KB each, while a copy whose blending, culling
-/// or depth writes change reuses what it built for that combination. Materials initialized per
-/// load pile up with every model loaded; materials copied from these do not.
+/// RealityKit keeps about 200 KB for every `CustomMaterial` it initializes, for the life of
+/// the process, while a copy with other blending, culling or depth writes reuses it, so
+/// materials initialized per load would pile up with every model loaded.
 @available(iOS 18.0, macOS 15.0, *)
 @MainActor
 public enum GLTFCustomMaterials {

@@ -203,10 +203,8 @@ struct GLTFEditableDocumentTests {
         }
     }
 
-    /// glTF wants a unit quaternion, and `rotation` is the caller's to set, so one of
-    /// any length is written normalized. Squaring its components would lose a tiny one
-    /// to underflow and a huge one to overflow, and either would be written out as no
-    /// rotation at all.
+    /// glTF wants a unit quaternion, so one of any length is written normalized. Squaring
+    /// its components would underflow or overflow into no rotation at all.
     @Test(arguments: [Float(4), 1e-4, 1e-20, 1e20, 1e30])
     func testANonUnitRotationIsWrittenNormalized(magnitude: Float) throws {
         var document = try GLTFEditableDocument(data: GLTFSampleAsset.boxVertexColors.data)

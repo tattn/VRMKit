@@ -23,10 +23,9 @@ extension GLTFEditableDocument {
 
     /// Moves the vertices of one primitive, and turns their normals with them when `normals` is given.
     ///
-    /// The values are written as accessors of their own, so another primitive drawing
-    /// the same vertices keeps the ones it had; ``prune()`` reclaims what nothing reads
-    /// any more. Everything else the primitive carries, its morph targets included, is
-    /// left as it was, so there has to be one value per vertex it already had.
+    /// The values go into new accessors, so another primitive sharing the vertices keeps
+    /// the old ones; ``prune()`` reclaims what nothing reads. Morph targets are left as
+    /// they were, so there must be one value per existing vertex.
     public mutating func setPositions(_ positions: [SIMD3<Float>],
                              normals: [SIMD3<Float>]? = nil,
                              ofPrimitive primitive: Int,

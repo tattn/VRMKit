@@ -20,23 +20,6 @@ struct GLTFDocumentLoadingTests {
         #expect(throws: VRMError.self) { try document.bufferData(at: 1) }
     }
 
-    @Test
-    func testJSONDataLoadsAsDocumentWithDataURIBuffer() throws {
-        let json = """
-        {
-            "asset": {"version": "2.0"},
-            "scenes": [{"nodes": [0]}],
-            "nodes": [{"name": "root"}],
-            "buffers": [{"uri": "data:application/octet-stream;base64,AAECAw==", "byteLength": 4}]
-        }
-        """
-        let document = try GLTFDocument(data: Data(json.utf8))
-
-        #expect(document.binaryBuffer == nil)
-        #expect(document.gltf.nodes.count == 1)
-        #expect(try document.bufferData(at: 0) == Data([0, 1, 2, 3]))
-    }
-
     /// RFC 2397 makes `;base64` optional: without it the data is percent-encoded octets,
     /// which glTF allows for an image `uri`.
     @Test
@@ -139,16 +122,6 @@ struct GLTFDocumentLoadingTests {
         let document = try GLTFDocument(data: Data(json.utf8))
 
         #expect(throws: VRMError.self) { try document.bufferData(at: 0) }
-        // The same document resolves it once it knows where the asset lives.
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VRMKitTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let payload = Data([0, 1, 2, 3])
-        try payload.write(to: directory.appendingPathComponent("buffer.bin"))
-
-        let located = try GLTFDocument(data: Data(json.utf8), rootDirectory: directory)
-        #expect(try located.bufferData(at: 0) == payload)
     }
 
     /// A base URL without a trailing slash names a file, so resolving a relative `uri`

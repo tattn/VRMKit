@@ -25,7 +25,6 @@ package struct ExpressionOverrideState {
         isBlocked ? 0 : 1 - min(blendWeight, 1)
     }
 
-    /// Whether the group receives any override effect at all.
     var isSuppressing: Bool {
         factor < 1
     }
@@ -70,7 +69,6 @@ package struct ExpressionOverrideStates {
         }
     }
 
-    /// Whether any group receives an override effect at all.
     var isSuppressingAnyGroup: Bool {
         blink.isSuppressing || lookAt.isSuppressing || mouth.isSuppressing
     }

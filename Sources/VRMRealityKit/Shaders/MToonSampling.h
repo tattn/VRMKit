@@ -8,27 +8,21 @@ using namespace metal;
 // How an MToon texture is sampled, free of RealityKit: glTF's wrap and filter modes applied
 // to one repeating sampler, and the UV space the samples are taken in.
 
-// Metal allows at most 16 constant samplers per shader entry point, and the
-// budget is shared with the shaders RealityKit generates. Exceeding it only
-// shows up at runtime, as a pipeline that never builds: with one sampler per
-// addressing mode (nine) the depth-only technique of the outline pass, whose
-// vertex stage runs the outline geometry modifier, failed to build on iPhone.
-// So the shader owns one repeating sampler for every texture, reads the
-// parameter rows by index, and applies glTF's wrap modes (mtoonWrappedCoordinate)
-// and filter modes (mtoonWrappedSample) to the coordinate and the sample instead.
+// Metal allows at most 16 constant samplers per entry point, shared with the shaders
+// RealityKit generates, and exceeding it only shows at runtime as a pipeline that never
+// builds (one sampler per addressing mode broke the outline's depth-only pass on iPhone).
+// So every texture uses this one repeating sampler, and glTF's wrap and filter modes are
+// applied to the coordinate and the sample instead.
 constexpr sampler mtoonTextureSampler(coord::normalized,
                                       address::repeat,
                                       mag_filter::linear, min_filter::linear, mip_filter::linear);
 
-// The LOD a sample resolves to, clamped to the texture's mip range like
-// calculate_clamped_lod. It needs the screen-space derivatives only a fragment
-// function has, so specializing rather than branching keeps the derivative
-// instructions out of the code the vertex stage links against.
+// The LOD a sample resolves to, clamped to the texture's mip range. Specialized rather
+// than branched so the derivative instructions stay out of the vertex stage.
 //
-// Computed by hand rather than with calculate_clamped_lod, which crashes the
-// on-device Metal compiler (iOS 27.0, iPhone 17 Pro) and leaves RealityKit
-// drawing its fallback. This is the isotropic LOD the query gives for these
-// samplers, which set no anisotropy.
+// Computed by hand because calculate_clamped_lod crashes the on-device Metal compiler
+// (iOS 27.0, iPhone 17 Pro), leaving RealityKit drawing its fallback. Without
+// anisotropy this matches what the query gives.
 template <bool ImplicitLOD>
 struct MToonSampledLOD {
     static float of(texture2d<half> texture, float2 uv);
@@ -55,14 +49,12 @@ struct MToonSampledLOD<false> {
     }
 };
 
-// glTF's wrap modes, applied to one coordinate before it reaches the repeating
-// sampler. `mode` is MToonShader.wrapMode(_:): 0 = repeat, 1 = clamp to edge,
-// 2 = mirrored repeat. `levelSize` is the size of the coarsest mip level the
-// sample touches: a clamped coordinate stays inside that level's outer texel
-// centres, so the repeating sampler never filters across the seam, which is
-// exactly what clamp_to_edge does. A mirrored coordinate is folded into [0, 1]
-// first; at its seams the mirrored neighbour is the edge texel itself, so the
-// same clamp reproduces mirrored_repeat too.
+// glTF's wrap modes, applied before the repeating sampler. `mode` is
+// MToonShader.wrapMode(_:): 0 = repeat, 1 = clamp to edge, 2 = mirrored repeat.
+// Clamping to the outer texel centres of the coarsest level sampled (`levelSize`) keeps
+// the sampler from filtering across the seam, as clamp_to_edge does. A mirrored
+// coordinate is folded into [0, 1] first; its seam neighbour is the edge texel itself,
+// so the same clamp reproduces mirrored_repeat.
 inline float mtoonWrappedCoordinate(float coordinate, int mode, float levelSize)
 {
     if (mode == 0) {
@@ -92,17 +84,10 @@ inline half4 mtoonWrappedSample(texture2d<half> texture, float2 uv, half4 sample
     const bool nearestMinification = (filterIndex / 3) % 2 != 0;
     const bool nearestMagnification = filterIndex / 6 != 0;
 
-    // The LOD comes from the unwrapped coordinate: folding a mirrored coordinate
-    // flips its derivatives but not their size, and the sample below takes the
-    // level explicitly, so the sampler never sees the wrapped derivatives. The
-    // outline geometry modifier has no implicit LOD at all, so it samples level 0.
+    // The LOD comes from the unwrapped coordinate: folding flips the derivatives but
+    // not their size, and the sample takes the level explicitly.
     const float sampledLod = MToonSampledLOD<ImplicitLOD>::of(texture, uv);
-    // glTF's NEAREST and LINEAR minFilters do not mipmap, so they are level 0;
-    // the MIPMAP_NEAREST filters take the nearest level; the MIPMAP_LINEAR
-    // filters blend the two levels the fractional LOD falls between.
     const float lod = mipFilter == 0 ? 0.0 : (mipFilter == 1 ? round(sampledLod) : sampledLod);
-    // Magnification and minification are independent glTF filters; the LOD the
-    // sampler resolved is what decides which of the two applies here.
     const bool nearest = sampledLod > 0.0 ? nearestMinification : nearestMagnification;
 
     // A blended sample touches the level above the fractional LOD as well, and
@@ -133,14 +118,9 @@ inline half4 mtoonVertexSample(texture2d<half> texture, float2 uv, half4 sampler
     return mtoonWrappedSample<false>(texture, uv, samplerParameters);
 }
 
-// Converts the mesh UV the loader writes (v pointing up, as RealityKit reads it)
-// into the glTF / MToon UV space that KHR_texture_transform, MToon UV animation
-// and Metal texture sampling all share (v pointing down).
-//
-// This runs once, *before* any UV math: MToon's animation and
-// KHR_texture_transform are both defined in glTF UV space, so flipping
-// afterwards would invert Y offsets and the rotation direction, and shift
-// anything with a Y scale.
+// Converts the mesh UV (v up, as RealityKit reads it) into the glTF UV space that
+// KHR_texture_transform, MToon UV animation and Metal sampling share (v down).
+// Runs before any UV math, which is defined in glTF UV space.
 inline float2 mtoonTextureUV(float2 uv)
 {
     return float2(uv.x, 1.0 - uv.y);

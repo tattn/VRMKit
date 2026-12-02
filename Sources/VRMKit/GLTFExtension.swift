@@ -4,9 +4,8 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// The glTF and VRM extension names this package knows. Reading, merging and
-/// writing each decide what may be done with an extension, and spelling the
-/// names once keeps the three from disagreeing.
+/// The glTF and VRM extension names this package knows, spelled once so reading,
+/// merging and writing agree.
 package enum GLTFExtension: String, Sendable, CaseIterable {
     // VRM, at the root of the document.
     case vrm0 = "VRM"
@@ -97,9 +96,8 @@ package extension JSONObject {
         Set(strings("extensionsUsed")).union(strings("extensionsRequired"))
     }
 
-    /// Every extension the document names anywhere: declared, at the root, or
-    /// carried below it. glTF has a document declare all of them, so reading
-    /// the tree as well is what catches the one that does not.
+    /// Every extension the document names anywhere, including undeclared ones
+    /// carried below the root.
     func carriedExtensions() -> Set<String> {
         declaredExtensions().union(nestedExtensions())
     }

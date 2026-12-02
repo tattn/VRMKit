@@ -11,11 +11,9 @@ struct GLTFMaterialSlotsComponent: Component {
     let materialIndices: [Int?]
 }
 
-/// The merged-mesh state one model entity currently draws: which of its material
-/// slots are visible, which are hidden whatever their visibility says, and whether a
-/// first-person camera looks at it. Hidden slots and first-person cuts are a choice
-/// of parts over the one mesh rather than entities of their own, which is what keeps
-/// one mesh at one entity.
+/// The merged-mesh state one model entity draws. Hidden slots and first-person cuts select
+/// parts of the one mesh rather than being entities of their own, which keeps one mesh at
+/// one entity.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 struct GLTFMergedMeshComponent: Component {
     var visibleSlots: [Bool]
@@ -73,7 +71,6 @@ extension ModelEntity {
         applyMergedMesh(merged)
     }
 
-    /// Draws the parts the state the component holds describes.
     func applyMergedMesh() {
         guard let merged = mergedMesh else { return }
         applyMergedMesh(merged)

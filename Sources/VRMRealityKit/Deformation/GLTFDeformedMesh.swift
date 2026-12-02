@@ -6,12 +6,10 @@ import simd
 import VRMKit
 import VRMKitRuntime
 
-/// One drawn copy of a merged mesh: the `LowLevelMesh` it renders from, and the
-/// pose and morph weights the vertices in it were last deformed with.
+/// One drawn copy of a merged mesh, skinned and morphed on the GPU.
 ///
-/// The loader skins and morphs on the GPU itself rather than through RealityKit's
-/// deformation, which on OS 27 allocates and frees GPU buffers every frame for
-/// every deformed mesh. A mesh whose joints and weights did not move is not dispatched.
+/// The loader deforms meshes itself rather than through RealityKit's deformation, which
+/// on OS 27 allocates and frees GPU buffers every frame for every deformed mesh.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 @MainActor
 final class GLTFDeformedMesh {
@@ -19,8 +17,7 @@ final class GLTFDeformedMesh {
     /// The slots of the source this mesh draws, in the order of the entity's materials.
     /// Every entity drawing one mesh shares its vertex array and draws its own slots.
     let drawnSlots: [Int]
-    /// The mesh drawn, borrowed from the context's pool, which lends it to another mesh once
-    /// this one is gone.
+    /// Borrowed from the context's pool, which lends it on once this mesh is gone.
     private let lease: GLTFLowLevelMeshPool.Lease
     var lowLevelMesh: LowLevelMesh { lease.mesh }
     var meshResource: MeshResource { lease.resource }
@@ -36,7 +33,6 @@ final class GLTFDeformedMesh {
     let isFrozen: Bool
 
     private var needsDeformation = false
-    /// Whether the visible slots cover anything, drawn here or by a caller drawing them itself.
     /// A mesh showing nothing, such as a hidden render pass, is not deformed until something
     /// of it shows again.
     private var showsAnything = true
@@ -58,10 +54,9 @@ final class GLTFDeformedMesh {
         }
     }
 
-    /// The GPU can still be deforming an earlier submit while the next one is encoded, and
-    /// writing into what that submit reads moves the vertices it writes: halfway through,
-    /// a joint holds its model-space pose without its inverse bind matrix. A set is written
-    /// again only once the submit reading it is over, and another one is made while all are busy.
+    /// The GPU can still be reading an earlier submit's set while the next is encoded, and
+    /// overwriting it mid-dispatch tears the pose, so a set is reused only once its submit is
+    /// over, and another is made while all are busy.
     private var inputs: [Inputs] = []
 
     var geometry: GLTFMeshGeometry { source.geometry }
@@ -322,8 +317,8 @@ extension ModelEntity {
         components[GLTFDeformedMeshComponent.self]?.mesh
     }
 
-    /// The vertex data this entity was built from, at rest, for an entity a
-    /// ``GLTFEntityLoader`` built. Nil on any other model entity.
+    /// The rest-pose vertex data of an entity a ``GLTFEntityLoader`` built; nil on any other
+    /// model entity.
     public var gltfMeshGeometry: GLTFMeshGeometry? {
         deformedMesh?.geometry
     }

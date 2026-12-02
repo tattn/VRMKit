@@ -6,22 +6,19 @@ import Foundation
 import SIMDCompat
 import VRMKit
 
-/// One VRM animation (`VRMC_vrm_animation`) decoded and retargeted onto the
-/// humanoid bones and expressions of a model.
+/// One VRM animation (`VRMC_vrm_animation`) retargeted onto the humanoid bones and
+/// expressions of a model.
 ///
-/// The spec rests both skeletons in T-pose, so a bone's animated local rotation carries
-/// over after re-expressing it between the two rest orientations, and the hips translation
-/// scales by the rest hips-height ratio. A VRM 0.x model faces the other way than a
-/// `.vrma` is authored in, so its whole animation is turned 180° around Y as well.
-///
-/// The gaze retargets as angles rather than transforms, so it carries over whichever way
-/// either side faces.
+/// The spec rests both skeletons in T-pose, so a bone's local rotation carries over
+/// re-expressed between the two rest orientations, and the hips translation scales by the
+/// rest hips-height ratio. A VRM 0.x model faces the other way than a `.vrma`, so its
+/// animation is turned 180° around Y. The gaze retargets as angles, so it carries over
+/// whichever way either side faces.
 package final class VRMAnimationRuntime {
     /// What retargeting reads of the model an animation plays on.
     package struct Model: Sendable {
         /// Whether the model faces -Z, as VRM 0.x models do, which turns the animation 180°.
         package let facesNegativeZ: Bool
-        /// The node of each humanoid bone the model has.
         package let humanoidNodes: [HumanoidBone: Int]
         package let restPose: GLTFRestPose
 
@@ -94,7 +91,6 @@ package final class VRMAnimationRuntime {
     /// only retargeting a point rather than angles would need.
     private let gazeTrack: GLTFKeyframeTrack<simd_quatf>?
 
-    /// Metadata the playback controller shows.
     package let name: String?
     package let duration: TimeInterval
 
@@ -249,9 +245,8 @@ package final class VRMAnimationRuntime {
         }
 
         boneBindings = bones
-        // A stated gaze owns the look-at, so the look expressions a file carries as well
-        // would only double it: aiming the gaze is what weighs them, on a model whose
-        // look-at is expression-driven.
+        // A stated gaze owns the look-at, so look expressions the file also carries would
+        // double it on a model whose look-at is expression-driven.
         expressionBindings = gaze == nil ? expressions : expressions.compactMap { binding in
             let keys = binding.keys.filter { $0.overrideGroup != .lookAt }
             return keys.isEmpty ? nil : ExpressionBinding(keys: keys, track: binding.track)
@@ -263,8 +258,7 @@ package final class VRMAnimationRuntime {
     }
 
     /// The target model's bone for a `.vrma` humanoid bone name, or nil for one no bone
-    /// of the model is to take. A `.vrma` is VRM 1.0, as ``HumanoidBone`` names its
-    /// bones, so the spellings already agree.
+    /// of the model is to take. A `.vrma` spells bones as VRM 1.0 does, as ``HumanoidBone`` does.
     private static func targetBone(named name: String) -> HumanoidBone? {
         switch HumanoidBone(rawValue: name) {
         // Gaze is look-at's to aim, so the eyes take no bone animation.
