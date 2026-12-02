@@ -173,28 +173,7 @@ final class GLTFSceneBuilder {
     /// Fails the load when the file requires an extension this renderer does not
     /// implement, or leans on one past what is implemented of it.
     private func validateRequiredExtensions() throws {
-        let supported = resources.supportedRequiredExtensions
-        if let unsupported = gltf.extensionsRequired.first(where: { !supported.contains($0) }) {
-            throw VRMError._notSupported("this glTF requires the \(unsupported) extension")
-        }
-        if resources.enforcesRequiredExtension(GLTFExtension.textureTransform.rawValue) {
-            try validateTextureTransformsAreRenderable()
-        }
-        try resources.profile?.validateRequiredExtensionsAreRenderable(of: gltf)
-    }
-
-    /// RealityKit gives a material one UV transform and its mesh one UV set, so an asset
-    /// merely using `KHR_texture_transform` renders through the first UV-accessed texture's
-    /// set and transform, while one that requires it is rejected.
-    private func validateTextureTransformsAreRenderable() throws {
-        for (index, gltfMaterial) in gltf.materials.enumerated() {
-            let textures = GLTFAssetReader.sampledTextures(of: gltfMaterial)
-            if let conflict = textures.textureTransformConflict(selectedTexCoord: selectedTexCoord(withMaterialIndex: index)) {
-                throw VRMError._notSupported(
-                    "this glTF requires KHR_texture_transform, and material \(index) \(conflict), which this renderer cannot draw"
-                )
-            }
-        }
+        try resources.reader().validateRequiredExtensions(supported: resources.supportedRequiredExtensions)
     }
 
     func node(withNodeIndex index: Int) throws -> Entity {
@@ -385,11 +364,6 @@ final class GLTFSceneBuilder {
             meshEntity.addChild(modelEntity)
         }
         return meshEntity
-    }
-
-    /// The primitives a mesh is built from, as the profile reads them off the document.
-    func resolvedPrimitives(of mesh: GLTF.Mesh) -> [GLTF.Mesh.Primitive] {
-        resources.profile?.resolvedPrimitives(of: mesh) ?? mesh.primitives
     }
 
     private struct SlotMaterial {
@@ -692,13 +666,7 @@ final class GLTFSceneBuilder {
     }
 
     func drawnMaterialIndices() throws -> Set<Int> {
-        var indices: Set<Int> = []
-        for drawn in try drawnMeshes() {
-            for primitive in resolvedPrimitives(of: drawn.mesh) {
-                if let material = primitive.material { indices.insert(material) }
-            }
-        }
-        return indices
+        try resources.reader().drawnMaterialIndices(of: drawnMeshes())
     }
 
     /// The textures the material at `index` samples: the glTF slots, whatever its

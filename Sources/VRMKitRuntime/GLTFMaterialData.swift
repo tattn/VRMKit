@@ -25,7 +25,8 @@ public struct GLTFMaterialData: Sendable {
     public let alphaMode: GLTF.Material.AlphaMode
     /// ``alphaMode``, except that a MASK material whose base color alpha reaches the cutoff at
     /// every texel its triangles sample draws OPAQUE, since a draw that may discard forgoes the
-    /// GPU's rejection of hidden fragments. A read that decodes no image keeps ``alphaMode``.
+    /// GPU's rejection of hidden fragments. A read that decides no coverage, or on a platform
+    /// that decodes no image, keeps ``alphaMode``.
     public let resolvedAlphaMode: GLTF.Material.AlphaMode
     /// Nil unless blended.
     public let renderQueue: Int?

@@ -99,6 +99,110 @@ package enum GLTFCutoutCoverage {
         }
     }
 
+    /// One slot of a mesh a material draws. What the decision reads of it is gathered where
+    /// the decision runs, since it walks every vertex and triangle of the slot.
+    package struct Primitive: Sendable {
+        let geometry: GLTFMeshGeometry
+        let slot: Int
+
+        package init(geometry: GLTFMeshGeometry, slot: Int) {
+            self.geometry = geometry
+            self.slot = slot
+        }
+
+        /// In glTF UV space, the top of the image at v = 0: the decoder flips V, and a shader
+        /// flips it back before sampling.
+        var texcoords: [SIMD2<Float>] {
+            geometry.texcoords[geometry.slots[slot].vertexRange].map { SIMD2($0.x, 1 - $0.y) }
+        }
+
+        /// The slot's triangles, as indices into ``texcoords``.
+        var indices: [UInt32] {
+            let base = UInt32(geometry.slots[slot].vertexRange.lowerBound)
+            return geometry.triangleIndices(ofSlot: slot).map { $0 - base }
+        }
+    }
+
+    /// What deciding one MASK material reads, gathered so the decision can run on any thread.
+    package struct Material: Sendable {
+        package let index: Int
+        /// The base color image, or nil for a material with no base color texture.
+        package let imageIndex: Int?
+        let primitives: [Primitive]
+        let sampling: Sampling
+        let alphaFactor: Float
+        let cutoff: Float
+        /// A material scrolling or rotating its UVs samples the whole image over time.
+        let animatesUV: Bool
+
+        package init(index: Int, imageIndex: Int?, primitives: [Primitive], sampling: Sampling,
+                     alphaFactor: Float, cutoff: Float, animatesUV: Bool) {
+            self.index = index
+            self.imageIndex = imageIndex
+            self.primitives = primitives
+            self.sampling = sampling
+            self.alphaFactor = alphaFactor
+            self.cutoff = cutoff
+            self.animatesUV = animatesUV
+        }
+
+        /// Whether the material draws opaque.
+        ///
+        /// - Parameter plane: The base color image's alpha, nil for one without alpha.
+        package func decide(plane: AlphaPlane?) -> Bool {
+            if animatesUV {
+                return GLTFCutoutCoverage.isOpaqueEverywhere(plane, alphaFactor: alphaFactor, cutoff: cutoff) ?? false
+            }
+            guard !primitives.isEmpty else { return false }
+            return primitives.allSatisfy {
+                GLTFCutoutCoverage.samplesOnlyOpaqueTexels(of: plane,
+                                                           texcoords: $0.texcoords,
+                                                           indices: $0.indices,
+                                                           sampling: sampling,
+                                                           alphaFactor: alphaFactor,
+                                                           cutoff: cutoff) == true
+            }
+        }
+    }
+
+#if canImport(CoreGraphics)
+    /// Which of `materials` draw opaque, by material index, decided in parallel. An image
+    /// shared by several materials is read once.
+    ///
+    /// - Parameter image: The image at an index, called off the caller's actor.
+    package static func decide(_ materials: [Material],
+                               image: @escaping @Sendable (Int) throws -> CGImage) async throws -> [Int: Bool] {
+        guard !materials.isEmpty else { return [:] }
+        let planes = try await withThrowingTaskGroup(of: (Int, AlphaPlane?).self) { group in
+            for imageIndex in Set(materials.compactMap(\.imageIndex)) {
+                group.addTask {
+                    try Task.checkCancellation()
+                    return (imageIndex, AlphaPlane(try image(imageIndex)))
+                }
+            }
+            var planes: [Int: AlphaPlane?] = [:]
+            for try await (imageIndex, plane) in group {
+                planes[imageIndex] = plane
+            }
+            return planes
+        }
+        return try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
+            for material in materials {
+                let plane = material.imageIndex.flatMap { planes[$0] ?? nil }
+                group.addTask {
+                    try Task.checkCancellation()
+                    return (material.index, material.decide(plane: plane))
+                }
+            }
+            var decided: [Int: Bool] = [:]
+            for try await (index, draws) in group {
+                decided[index] = draws
+            }
+            return decided
+        }
+    }
+#endif
+
     /// Whether every texel whose center the triangles cover has an alpha of at least `cutoff`
     /// once `alphaFactor` is applied; a `nil` plane means the image has no alpha.
     ///

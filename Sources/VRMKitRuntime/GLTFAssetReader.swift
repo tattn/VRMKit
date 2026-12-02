@@ -68,9 +68,14 @@ package struct GLTFAssetReader: Sendable {
     // MARK: - The asset
 
     /// The scene at `sceneIndex`, every mesh it draws decoded concurrently.
-    package func asset(sceneIndex: Int) async throws -> GLTFAsset {
-        let decoded = try await meshes(for: try drawnMeshes(sceneIndex: sceneIndex), excluding: [])
-        return try asset(sceneIndex: sceneIndex, meshes: decoded)
+    ///
+    /// - Parameter decidesCutoutCoverage: whether to tell the MASK materials that discard
+    ///   nothing (``GLTFMaterialData/resolvedAlphaMode``).
+    package func asset(sceneIndex: Int, decidesCutoutCoverage: Bool) async throws -> GLTFAsset {
+        let drawn = try drawnMeshes(sceneIndex: sceneIndex)
+        let decoded = try await meshes(for: drawn, excluding: [])
+        let cutoutsDrawnOpaque = decidesCutoutCoverage ? try await cutoutsDrawnOpaque(drawn: drawn, meshes: decoded) : []
+        return try asset(sceneIndex: sceneIndex, meshes: decoded, cutoutsDrawnOpaque: cutoutsDrawnOpaque)
     }
 
     /// The scene at `sceneIndex` from meshes decoded before, decoding on the spot any it
@@ -445,6 +450,126 @@ package struct GLTFAssetReader: Sendable {
         return (parentIndices, order, remap)
     }
 
+    // MARK: - Required extensions
+
+    /// The extensions what this reads implements: the material extensions
+    /// ``GLTFMaterialData`` reads and the VRM extensions the profile reads.
+    package var readRequiredExtensions: Set<String> {
+        Set([GLTFExtension.materialsUnlit.rawValue,
+             GLTFExtension.materialsMToon.rawValue,
+             GLTFExtension.textureTransform.rawValue])
+            .union(profile?.supportedRequiredExtensions ?? [])
+    }
+
+    /// Fails when the document requires an extension outside `supported`, or leans on one
+    /// past what is implemented of it.
+    package func validateRequiredExtensions(supported: Set<String>) throws {
+        if let unsupported = gltf.extensionsRequired.first(where: { !supported.contains($0) }) {
+            throw VRMError._notSupported("this glTF requires the \(unsupported) extension")
+        }
+        if gltf.extensionsRequired.contains(GLTFExtension.textureTransform.rawValue) {
+            try validateTextureTransformsAreReadable()
+        }
+        try profile?.validateRequiredExtensionsAreRenderable(of: gltf)
+    }
+
+    /// A material reads its textures through one UV set and one UV transform
+    /// (``GLTFMaterialData/texCoord``, ``GLTFMaterialData/uvTransform``), so a document
+    /// requiring `KHR_texture_transform` cannot give its textures others.
+    private func validateTextureTransformsAreReadable() throws {
+        for (index, material) in gltf.materials.enumerated() {
+            let textures = Self.sampledTextures(of: material)
+            if let conflict = textures.textureTransformConflict(selectedTexCoord: Self.resolvedTexCoord(of: material).selected) {
+                throw VRMError._notSupported(
+                    "this glTF requires KHR_texture_transform, and material \(index) \(conflict), which cannot be drawn"
+                )
+            }
+        }
+    }
+
+    // MARK: - Cutout coverage
+
+    /// What deciding whether the MASK material at `index` draws opaque reads
+    /// (``GLTFCutoutCoverage``), or nil for a material that is not MASK as authored.
+    ///
+    /// - Parameter mesh: The mesh a node of `drawn` draws, by its key and the node.
+    package func cutoutCoverage(ofMaterialAt index: Int, drawn: [DrawnMesh],
+                                mesh: (MeshKey, Int) throws -> GLTFAsset.Mesh) throws -> GLTFCutoutCoverage.Material? {
+        let material = try gltf.load(\.materials, at: index)
+        let materialProperty = profile?.vrm0MaterialProperty(atMaterialIndex: index)
+        guard GLTF.Material.AlphaMode(vrm0: materialProperty, fallback: material.alphaMode) == .MASK else { return nil }
+        let baseTexture: GLTFSampledTexture?
+        let alphaFactor: Float
+        let cutoff: Float
+        let uvAccessed: [GLTFSampledTexture]
+        let animatesUV: Bool
+        if let mtoon = MToonMaterialDescriptor.resolve(material: material, materialProperty: materialProperty).descriptor {
+            baseTexture = mtoon.baseColorTexture
+            alphaFactor = mtoon.baseColorFactor.w
+            cutoff = mtoon.alphaCutoff
+            uvAccessed = mtoon.uvAccessedTextures
+            animatesUV = mtoon.uvAnimationScrollXSpeedFactor != 0 || mtoon.uvAnimationScrollYSpeedFactor != 0
+                || mtoon.uvAnimationRotationSpeedFactor != 0
+        } else {
+            baseTexture = material.pbrMetallicRoughness?.baseColorTexture.map { GLTFSampledTexture($0) }
+            alphaFactor = material.pbrMetallicRoughness?.baseColorFactor.w ?? 1
+            cutoff = material.alphaCutoff
+            uvAccessed = Self.sampledTextures(of: material)
+            animatesUV = false
+        }
+        var sampling = GLTFCutoutCoverage.Sampling(transform: uvAccessed.first?.transform ?? GLTFUVTransform())
+        var imageIndex: Int?
+        if let baseTexture {
+            imageIndex = try gltf.imageIndex(ofTextureAt: baseTexture.index)
+            if let samplerIndex = try gltf.load(\.textures, at: baseTexture.index).sampler {
+                let sampler = try gltf.load(\.samplers, at: samplerIndex)
+                sampling.wrapS = sampler.wrapS
+                sampling.wrapT = sampler.wrapT
+            }
+        }
+        // One mesh drawn through several skins reads the same UVs, so each slot counts once.
+        var primitives: [GLTFCutoutCoverage.Primitive] = []
+        var seen: Set<[Int]> = []
+        for item in drawn {
+            let built = try mesh(meshKey(forNodeAt: item.nodeIndex, meshIndex: item.meshIndex, skinIndex: item.skinIndex),
+                                 item.nodeIndex)
+            guard !built.geometry.texcoords.isEmpty else { continue }
+            for (slot, materialIndex) in built.materialIndices.enumerated() where materialIndex == index {
+                guard seen.insert([item.meshIndex, slot]).inserted else { continue }
+                primitives.append(.init(geometry: built.geometry, slot: slot))
+            }
+        }
+        return GLTFCutoutCoverage.Material(index: index,
+                                           imageIndex: imageIndex,
+                                           primitives: primitives,
+                                           sampling: sampling,
+                                           alphaFactor: alphaFactor,
+                                           cutoff: cutoff,
+                                           animatesUV: animatesUV)
+    }
+
+    /// The materials `drawn` draws.
+    package func drawnMaterialIndices(of drawn: [DrawnMesh]) -> Set<Int> {
+        Set(drawn.flatMap { resolvedPrimitives(of: $0.mesh).compactMap(\.material) })
+    }
+
+    /// The MASK materials `drawn` draws whose base color never falls below the cutoff.
+    /// Deciding reads their base color images, so where none decodes, none is found.
+    private func cutoutsDrawnOpaque(drawn: [DrawnMesh], meshes decoded: [MeshKey: BuiltMesh]) async throws -> Set<Int> {
+#if canImport(CoreGraphics)
+        let materials = try drawnMaterialIndices(of: drawn).sorted().compactMap { index in
+            try cutoutCoverage(ofMaterialAt: index, drawn: drawn) { key, nodeIndex in
+                try (decoded[key] ?? mesh(key, nodeIndex: nodeIndex)).mesh
+            }
+        }
+        let document = document
+        let decided = try await GLTFCutoutCoverage.decide(materials) { try document.image(at: $0) }
+        return Set(decided.filter(\.value).keys)
+#else
+        return []
+#endif
+    }
+
     // MARK: - Materials
 
     /// The textures a standard material, MToon aside, samples through mesh UVs, in the
@@ -480,5 +605,20 @@ package struct GLTFAssetReader: Sendable {
             return true
         }
         return material.normalTexture != nil
+    }
+}
+
+extension Array where Element == GLTFSampledTexture {
+    /// Why these textures cannot share the single UV set and UV transform a material reads
+    /// them through, or nil when they can.
+    package func textureTransformConflict(selectedTexCoord: Int) -> String? {
+        guard allSatisfy({ $0.texCoord == selectedTexCoord }) else {
+            return "samples UV sets other than \(selectedTexCoord)"
+        }
+        let transforms = map { $0.transform ?? GLTFUVTransform() }
+        guard transforms.allSatisfy({ $0 == transforms.first }) else {
+            return "gives its textures different transforms"
+        }
+        return nil
     }
 }

@@ -121,10 +121,17 @@ public final class GLTFAsset: Sendable {
     /// Reads a plain glTF's scene, its default one unless told otherwise. The vertex data of
     /// its meshes decodes concurrently.
     ///
-    /// - Throws: when the glTF holds several scenes, names no default one and none is given.
-    public static func load(document: GLTFDocument, sceneIndex: Int? = nil) async throws -> GLTFAsset {
+    /// - Parameter decidesCutoutCoverage: whether to read the base color image of every MASK
+    ///   material to tell which discard nothing (``GLTFMaterialData/resolvedAlphaMode``). A
+    ///   reader that never draws the model can skip it.
+    /// - Throws: when the glTF holds several scenes, names no default one and none is given,
+    ///   or requires an extension this does not read (``GLTFMaterialData``).
+    public static func load(document: GLTFDocument, sceneIndex: Int? = nil,
+                            decidesCutoutCoverage: Bool = true) async throws -> GLTFAsset {
         let reader = try GLTFAssetReader(document: document)
-        return try await reader.asset(sceneIndex: sceneIndex ?? document.gltf.defaultSceneIndex())
+        try reader.validateRequiredExtensions(supported: reader.readRequiredExtensions)
+        return try await reader.asset(sceneIndex: sceneIndex ?? document.gltf.defaultSceneIndex(),
+                                      decidesCutoutCoverage: decidesCutoutCoverage)
     }
 
     /// Reads a VRM's scene, with VRM's morph target sharing.
@@ -134,11 +141,19 @@ public final class GLTFAsset: Sendable {
     ///   model from its own eyes can skip it; an `auto` mesh then draws whole in
     ///   ``FirstPersonRenderMode/firstPerson`` too.
     /// - Parameter additions: the caller's own morph targets and expressions to add.
+    /// - Parameter decidesCutoutCoverage: whether to read the base color image of every MASK
+    ///   material to tell which discard nothing (``GLTFMaterialData/resolvedAlphaMode``). A
+    ///   reader that never draws the model can skip it.
+    /// - Throws: when the VRM requires an extension this does not read, or a spring bone or
+    ///   node constraint spec version this does not read.
     public static func load(vrm: VRM, preparesFirstPerson: Bool = true,
-                            additions: VRMAssetAdditions? = nil) async throws -> GLTFAsset {
+                            additions: VRMAssetAdditions? = nil,
+                            decidesCutoutCoverage: Bool = true) async throws -> GLTFAsset {
         let reader = try GLTFAssetReader(document: vrm.document,
                                          profile: VRMAssetProfile(vrm: vrm, preparesFirstPerson: preparesFirstPerson,
                                                                   additions: additions))
-        return try await reader.asset(sceneIndex: vrm.document.gltf.defaultSceneIndex())
+        try reader.validateRequiredExtensions(supported: reader.readRequiredExtensions)
+        return try await reader.asset(sceneIndex: vrm.document.gltf.defaultSceneIndex(),
+                                      decidesCutoutCoverage: decidesCutoutCoverage)
     }
 }

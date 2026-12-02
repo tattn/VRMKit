@@ -146,6 +146,56 @@ struct GLTFAssetTests {
         #expect(abs(read.materials[3].uvTransform.rotation - 0.39269908) < 1e-6)
     }
 
+#if canImport(CoreGraphics)
+    /// A MASK material whose sampled base color never falls below the cutoff reads as drawn
+    /// opaque; one cutting anything out stays MASK. Seed-san's hair texture carries no alpha.
+    @Test(arguments: [(Float(1), GLTF.Material.AlphaMode.OPAQUE), (0.2, .MASK)])
+    func testAMaskMaterialDiscardingNothingReadsAsDrawnOpaque(baseColorAlpha: Float,
+                                                              resolved: GLTF.Material.AlphaMode) async throws {
+        let data = try VRMSampleAsset.seedSan.rewritingJSON { json in
+            var materials = json.objects("materials")
+            materials[0]["alphaMode"] = .string("MASK")
+            var pbr = materials[0].object("pbrMetallicRoughness") ?? [:]
+            pbr["baseColorFactor"] = .simd(SIMD4<Float>(1, 1, 1, baseColorAlpha))
+            materials[0]["pbrMetallicRoughness"] = .object(pbr)
+            json["materials"] = .objects(materials)
+        }
+        let read = try await GLTFAsset.load(vrm: try VRM(data: data))
+        #expect(read.materials[0].alphaMode == .MASK)
+        #expect(read.materials[0].resolvedAlphaMode == resolved)
+        let undecided = try await GLTFAsset.load(vrm: try VRM(data: data), decidesCutoutCoverage: false)
+        #expect(undecided.materials[0].resolvedAlphaMode == .MASK)
+    }
+#endif
+
+    /// A document requiring what the read cannot honor fails it, rather than reading as if
+    /// the extension were absent.
+    @Test
+    func testARequiredExtensionThisDoesNotReadFailsTheRead() async throws {
+        func requiring(_ name: String, springBoneSpecVersion: String = "1.0") throws -> Data {
+            try VRMSampleAsset.seedSan.rewritingJSON { json in
+                json["extensionsRequired"] = .strings([name])
+                var extensions = json.object("extensions") ?? [:]
+                var springBone = extensions.object("VRMC_springBone") ?? [:]
+                springBone.set("specVersion", springBoneSpecVersion)
+                extensions.set("VRMC_springBone", springBone)
+                json.set("extensions", extensions)
+            }
+        }
+
+        _ = try await GLTFAsset.load(vrm: try VRM(data: requiring("VRMC_springBone")))
+        _ = try await GLTFAsset.load(document: try VRM(data: requiring("VRMC_materials_mtoon")).document)
+        await #expect(throws: VRMError.self) {
+            try await GLTFAsset.load(vrm: try VRM(data: requiring("FAKE_required_extension")))
+        }
+        await #expect(throws: VRMError.self) {
+            try await GLTFAsset.load(document: try VRM(data: requiring("FAKE_required_extension")).document)
+        }
+        await #expect(throws: VRMError.self) {
+            try await GLTFAsset.load(vrm: try VRM(data: requiring("VRMC_springBone", springBoneSpecVersion: "999.0")))
+        }
+    }
+
     private func ancestors(of node: Int, in asset: GLTFAsset) -> [Int] {
         var ancestors: [Int] = []
         var current = asset.nodes[node].parent
