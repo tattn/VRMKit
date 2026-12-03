@@ -147,8 +147,12 @@ package enum VRMNodeConstraintRuntime {
 }
 
 /// Orders constraints so that every node a constraint reads is posed before it
-/// runs, rejecting duplicate targets and dependency cycles. `dependencies` names
-/// the nodes one binding reads, of which only the constrained ones order anything.
+/// runs, rejecting duplicate targets. Constraints that read one another in a
+/// cycle have no such order, so the read that closes the cycle is left out of
+/// the ordering and sees that node as it was before this update, as UniVRM
+/// applies constraints in hierarchy order without ordering them.
+/// `dependencies` names the nodes one binding reads, of which only the
+/// constrained ones order anything.
 func orderNodeConstraints<Binding>(
     _ bindings: [Binding],
     targetIndex: (Binding) -> Int,
@@ -162,38 +166,22 @@ func orderNodeConstraints<Binding>(
         }
     }
 
-    var states: [Int: VisitState] = [:]
+    var visited: Set<Int> = []
     var result: [Binding] = []
-    func visit(_ binding: Binding) throws {
-        let target = targetIndex(binding)
-        switch states[target] {
-        case .done: return
-        case .visiting:
-            throw VRMError._dataInconsistent(
-                "VRMC_node_constraint circular dependency detected at node \(target)"
-            )
-        case nil: break
-        }
-
-        states[target] = .visiting
+    func visit(_ binding: Binding) {
+        // A visited node is either ordered already or on the path being
+        // ordered, where reading it closes a cycle.
+        guard visited.insert(targetIndex(binding)).inserted else { return }
         for index in dependencies(binding) {
             if let dependency = byTargetIndex[index] {
-                try visit(dependency)
+                visit(dependency)
             }
         }
-        states[target] = .done
         result.append(binding)
     }
 
-    for binding in bindings {
-        try visit(binding)
-    }
+    bindings.forEach(visit)
     return result
-}
-
-private enum VisitState {
-    case visiting
-    case done
 }
 
 private extension GLTF.Node.NodeExtensions.NodeConstraint.Constraint.RollConstraint.RollAxis {

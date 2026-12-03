@@ -82,27 +82,39 @@ struct NodeConstraintOrderTests {
         #expect(try Self.ordered(bindings, hierarchy) == [2, 0])
     }
 
-    /// A constraint posing what it reads has no order that satisfies it, so it
-    /// is refused rather than applied against a stale pose.
+    /// Constraints reading one another have no order that satisfies them all,
+    /// so the one reached last runs first and reads the other's pose from
+    /// before this update, rather than the model being refused.
     @Test
-    func testACircularDependencyIsRefused() throws {
+    func testACircularDependencyRunsEachConstraintOnce() throws {
         let hierarchy = try Self.hierarchy([[], []])
         let bindings = [Binding(target: 0, descriptor: Self.rotation(1)),
                         Binding(target: 1, descriptor: Self.rotation(0))]
 
-        #expect(throws: VRMError.self) { try Self.ordered(bindings, hierarchy) }
+        #expect(try Self.ordered(bindings, hierarchy) == [1, 0])
     }
 
-    /// An aim constraint whose source hangs off its own destination is circular
-    /// too: posing the destination moves the source it aims at.
+    /// An aim constraint whose source hangs off its own destination reads what
+    /// it poses, which orders nothing (UniVRM writes such models).
     @Test
-    func testAnAimConstraintAimingBelowItsOwnDestinationIsRefused() throws {
+    func testAnAimConstraintAimingBelowItsOwnDestinationIsKept() throws {
+        // node 0 is the parent of node 1.
+        let hierarchy = try Self.hierarchy([[1], []])
+        let bindings = [Binding(target: 0, descriptor: Self.aim(1))]
+
+        #expect(try Self.ordered(bindings, hierarchy) == [0])
+    }
+
+    /// A constraint below that aim, posed from it, runs before the aim and
+    /// reads its pose from before this update.
+    @Test
+    func testAConstraintPosedFromAnAimAboveItRunsBeforeTheAim() throws {
         // node 0 is the parent of node 1.
         let hierarchy = try Self.hierarchy([[1], []])
         let bindings = [Binding(target: 0, descriptor: Self.aim(1)),
                         Binding(target: 1, descriptor: Self.rotation(0))]
 
-        #expect(throws: VRMError.self) { try Self.ordered(bindings, hierarchy) }
+        #expect(try Self.ordered(bindings, hierarchy) == [1, 0])
     }
 
     /// Two constraints posing the same node cannot both hold, whichever order
