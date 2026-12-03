@@ -24,20 +24,33 @@ package enum GLTFCutoutCoverage {
         package let height: Int
         package let alpha: [UInt8]
 
+        package init(width: Int, height: Int, alpha: [UInt8]) {
+            precondition(alpha.count == width * height)
+            self.width = width
+            self.height = height
+            self.alpha = alpha
+        }
+    }
+
+    /// The base color alpha of an image.
+    package enum ImageAlpha: Sendable {
+        /// An image without an alpha channel.
+        case opaque
+        case varying(AlphaPlane)
+
 #if canImport(CoreGraphics)
         /// How many rows of an image are drawn at a time. The alpha is a quarter of what is
         /// drawn, and a load reads several images at once, so drawing each whole would hold
         /// every one of them a second time.
         private static let rowsPerDraw = 64
 
-        /// Nil for an image without an alpha channel, which is opaque everywhere.
-        ///
         /// - Throws: when the alpha cannot be drawn out of the image, which tells nothing
         ///   about it.
-        package init?(_ image: CGImage) throws {
+        package init(_ image: CGImage) throws {
             switch image.alphaInfo {
             case .none, .noneSkipFirst, .noneSkipLast:
-                return nil
+                self = .opaque
+                return
             case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly:
                 break
             @unknown default:
@@ -74,18 +87,9 @@ package enum GLTFCutoutCoverage {
                     }
                 }
             }
-            self.width = width
-            self.height = height
-            self.alpha = alpha
+            self = .varying(AlphaPlane(width: width, height: height, alpha: alpha))
         }
 #endif
-
-        package init(width: Int, height: Int, alpha: [UInt8]) {
-            precondition(alpha.count == width * height)
-            self.width = width
-            self.height = height
-            self.alpha = alpha
-        }
     }
 
     /// How a material reads its base color: the UV transform it applies and the sampler's
@@ -153,14 +157,14 @@ package enum GLTFCutoutCoverage {
 
         /// Whether the material draws opaque.
         ///
-        /// - Parameter plane: The base color image's alpha, nil for one without alpha.
-        package func decide(plane: AlphaPlane?) -> Bool {
+        /// - Parameter alpha: The base color image's alpha, opaque for a material without an image.
+        package func decide(_ alpha: ImageAlpha) -> Bool {
             if animatesUV {
-                return GLTFCutoutCoverage.isOpaqueEverywhere(plane, alphaFactor: alphaFactor, cutoff: cutoff) ?? false
+                return GLTFCutoutCoverage.isOpaqueEverywhere(alpha, alphaFactor: alphaFactor, cutoff: cutoff) ?? false
             }
             guard !primitives.isEmpty else { return false }
             return primitives.allSatisfy {
-                GLTFCutoutCoverage.samplesOnlyOpaqueTexels(of: plane,
+                GLTFCutoutCoverage.samplesOnlyOpaqueTexels(of: alpha,
                                                            texcoords: $0.texcoords,
                                                            indices: $0.indices,
                                                            sampling: sampling,
@@ -180,30 +184,33 @@ package enum GLTFCutoutCoverage {
     package static func decide(_ materials: [Material],
                                image: @escaping @Sendable (Int) throws -> CGImage) async throws -> [Int: Bool] {
         guard !materials.isEmpty else { return [:] }
-        let planes = try await withThrowingTaskGroup(of: (Int, ImageRead).self) { group in
+        // Nil for an image that cannot be read.
+        let alphas = try await withThrowingTaskGroup(of: (Int, ImageAlpha?).self) { group in
             for imageIndex in Set(materials.compactMap(\.imageIndex)) {
                 group.addTask {
                     try Task.checkCancellation()
                     do {
-                        return (imageIndex, .read(try AlphaPlane(image(imageIndex))))
+                        return (imageIndex, try ImageAlpha(image(imageIndex)))
+                    } catch let cancellation as CancellationError {
+                        throw cancellation
                     } catch {
-                        return (imageIndex, .unreadable)
+                        return (imageIndex, nil)
                     }
                 }
             }
-            var planes: [Int: ImageRead] = [:]
-            for try await (imageIndex, plane) in group {
-                planes[imageIndex] = plane
+            var alphas: [Int: ImageAlpha?] = [:]
+            for try await (imageIndex, alpha) in group {
+                alphas[imageIndex] = alpha
             }
-            return planes
+            return alphas
         }
         return try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
             for material in materials {
-                let read = material.imageIndex.map { planes[$0] ?? .unreadable } ?? .read(nil)
+                let alpha = material.imageIndex.map { alphas[$0] ?? nil } ?? .opaque
                 group.addTask {
                     try Task.checkCancellation()
-                    guard case .read(let plane) = read else { return (material.index, false) }
-                    return (material.index, material.decide(plane: plane))
+                    guard let alpha else { return (material.index, false) }
+                    return (material.index, material.decide(alpha))
                 }
             }
             var decided: [Int: Bool] = [:]
@@ -213,27 +220,21 @@ package enum GLTFCutoutCoverage {
             return decided
         }
     }
-
-    private enum ImageRead: Sendable {
-        /// The alpha, nil for an image without one or a material without an image.
-        case read(AlphaPlane?)
-        case unreadable
-    }
 #endif
 
     /// Whether every texel whose center the triangles cover has an alpha of at least `cutoff`
-    /// once `alphaFactor` is applied; a `nil` plane means the image has no alpha.
+    /// once `alphaFactor` is applied.
     ///
     /// `nil` when nothing can be told: no triangles, or a factor that cuts everything out,
     /// which only the cutout draw honors.
-    package static func samplesOnlyOpaqueTexels(of plane: AlphaPlane?,
+    package static func samplesOnlyOpaqueTexels(of alpha: ImageAlpha,
                                                 texcoords: [SIMD2<Float>],
                                                 indices: [UInt32],
                                                 sampling: Sampling,
                                                 alphaFactor: Float,
                                                 cutoff: Float) -> Bool? {
         guard indices.count >= 3, alphaFactor >= cutoff else { return nil }
-        guard let plane else { return true }
+        guard case .varying(let plane) = alpha else { return true }
         // Texel alpha is 8-bit, so compare at that precision rather than in floats.
         let threshold = Self.threshold(cutoff: cutoff, alphaFactor: alphaFactor)
         guard threshold > 0 else { return true }
@@ -259,11 +260,11 @@ package enum GLTFCutoutCoverage {
         return true
     }
 
-    /// Whether every texel of the plane is opaque, for a material whose UVs move over time.
+    /// Whether every texel of the image is opaque, for a material whose UVs move over time.
     /// `nil` when the factor cuts everything out.
-    package static func isOpaqueEverywhere(_ plane: AlphaPlane?, alphaFactor: Float, cutoff: Float) -> Bool? {
+    package static func isOpaqueEverywhere(_ alpha: ImageAlpha, alphaFactor: Float, cutoff: Float) -> Bool? {
         guard alphaFactor >= cutoff else { return nil }
-        guard let plane else { return true }
+        guard case .varying(let plane) = alpha else { return true }
         let threshold = Self.threshold(cutoff: cutoff, alphaFactor: alphaFactor)
         return !plane.alpha.contains { Int($0) < threshold }
     }

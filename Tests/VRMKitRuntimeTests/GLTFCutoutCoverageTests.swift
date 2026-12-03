@@ -13,12 +13,12 @@ struct GLTFCutoutCoverageTests {
     private typealias Coverage = GLTFCutoutCoverage
 
     /// A 4×4 alpha plane, opaque but for the texels named.
-    private func plane(transparent: [(x: Int, y: Int)]) -> Coverage.AlphaPlane {
+    private func plane(transparent: [(x: Int, y: Int)]) -> Coverage.ImageAlpha {
         var alpha = [UInt8](repeating: 255, count: 16)
         for texel in transparent {
             alpha[texel.y * 4 + texel.x] = 0
         }
-        return Coverage.AlphaPlane(width: 4, height: 4, alpha: alpha)
+        return .varying(Coverage.AlphaPlane(width: 4, height: 4, alpha: alpha))
     }
 
     /// One triangle covering the top-left half of the plane.
@@ -65,7 +65,7 @@ struct GLTFCutoutCoverageTests {
     func testBaseColorAlphaFactorCountsTowardTheCutoff() {
         var alpha = [UInt8](repeating: 255, count: 16)
         alpha[0] = 160
-        let plane = Coverage.AlphaPlane(width: 4, height: 4, alpha: alpha)
+        let plane = Coverage.ImageAlpha.varying(Coverage.AlphaPlane(width: 4, height: 4, alpha: alpha))
         #expect(Coverage.samplesOnlyOpaqueTexels(of: plane,
                                                  texcoords: Self.topLeft,
                                                  indices: [0, 1, 2],
@@ -90,13 +90,13 @@ struct GLTFCutoutCoverageTests {
 
     @Test
     func testImageWithoutAlphaIsOpaqueEverywhere() {
-        #expect(Coverage.samplesOnlyOpaqueTexels(of: nil,
+        #expect(Coverage.samplesOnlyOpaqueTexels(of: .opaque,
                                                  texcoords: Self.topLeft,
                                                  indices: [0, 1, 2],
                                                  sampling: .init(),
                                                  alphaFactor: 1,
                                                  cutoff: 0.5) == true)
-        #expect(Coverage.isOpaqueEverywhere(nil, alphaFactor: 1, cutoff: 0.5) == true)
+        #expect(Coverage.isOpaqueEverywhere(.opaque, alphaFactor: 1, cutoff: 0.5) == true)
         #expect(Coverage.isOpaqueEverywhere(plane(transparent: [(x: 3, y: 3)]), alphaFactor: 1, cutoff: 0.5) == false)
     }
 
@@ -111,12 +111,14 @@ struct GLTFCutoutCoverageTests {
         // Core Graphics draws from the bottom, so this clears the top-left texel.
         context.clear(CGRect(x: 0, y: 1, width: 1, height: 1))
         let image = try #require(context.makeImage())
-        let plane = try #require(try Coverage.AlphaPlane(image))
-        #expect(plane.alpha == [0, 255, 255, 255])
+        #expect(try plane(of: image).alpha == [0, 255, 255, 255])
 
         let opaque = try #require(CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
                                             space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        #expect(try Coverage.AlphaPlane(try #require(opaque.makeImage())) == nil)
+        guard case .opaque = try Coverage.ImageAlpha(try #require(opaque.makeImage())) else {
+            Issue.record("an image without an alpha channel reads as varying")
+            return
+        }
     }
 
     /// The plane is read a few rows at a time, which has to read what one draw of the
@@ -149,10 +151,25 @@ struct GLTFCutoutCoverageTests {
             try textures.image(at: 3),
         ]
         for image in images {
-            let plane = try #require(try Coverage.AlphaPlane(image))
             let whole = try alphaOfOneDraw(image)
             #expect(whole.contains { $0 != whole[0] })
-            #expect(plane.alpha == whole)
+            #expect(try plane(of: image).alpha == whole)
+        }
+    }
+
+    private func plane(of image: CGImage) throws -> Coverage.AlphaPlane {
+        guard case .varying(let plane) = try Coverage.ImageAlpha(image) else {
+            throw CocoaError(.coderReadCorrupt)
+        }
+        return plane
+    }
+
+    @Test
+    func testCancellingWhileAnImageIsReadCancelsTheDecision() async {
+        let material = Coverage.Material(index: 0, imageIndex: 0, primitives: [], sampling: .init(),
+                                         alphaFactor: 1, cutoff: 0.5, animatesUV: false)
+        await #expect(throws: CancellationError.self) {
+            try await Coverage.decide([material]) { _ in throw CancellationError() }
         }
     }
 
