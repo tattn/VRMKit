@@ -129,7 +129,7 @@ public final class GLTFAsset: Sendable {
     public static func load(document: GLTFDocument, sceneIndex: Int? = nil,
                             decidesCutoutCoverage: Bool = true) async throws -> GLTFAsset {
         let reader = try GLTFAssetReader(document: document)
-        try reader.validateRequiredExtensions(supported: reader.readRequiredExtensions)
+        try reader.validateRequiredExtensions(supported: reader.readRequiredExtensions, readsMToon: true)
         return try await reader.asset(sceneIndex: sceneIndex ?? document.gltf.defaultSceneIndex(),
                                       decidesCutoutCoverage: decidesCutoutCoverage)
     }
@@ -152,7 +152,7 @@ public final class GLTFAsset: Sendable {
         let reader = try GLTFAssetReader(document: vrm.document,
                                          profile: VRMAssetProfile(vrm: vrm, preparesFirstPerson: preparesFirstPerson,
                                                                   additions: additions))
-        try reader.validateRequiredExtensions(supported: reader.readRequiredExtensions)
+        try reader.validateRequiredExtensions(supported: reader.readRequiredExtensions, readsMToon: true)
         return try await reader.asset(sceneIndex: vrm.document.gltf.defaultSceneIndex(),
                                       decidesCutoutCoverage: decidesCutoutCoverage)
     }

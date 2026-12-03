@@ -463,13 +463,14 @@ package struct GLTFAssetReader: Sendable {
 
     /// Fails when the document requires an extension outside `supported`, or leans on one
     /// past what is implemented of it.
-    package func validateRequiredExtensions(supported: Set<String>) throws {
+    ///
+    /// - Parameter readsMToon: whether MToon is drawn from what this reads
+    ///   (``GLTFMaterialData``). A renderer's own MToon shader holds a document to what it
+    ///   requires of MToon itself.
+    package func validateRequiredExtensions(supported: Set<String>, readsMToon: Bool) throws {
         if let unsupported = gltf.extensionsRequired.first(where: { !supported.contains($0) }) {
             throw VRMError._notSupported("this glTF requires the \(unsupported) extension")
         }
-        // Where MToon is read here rather than by a renderer's own shader, so is what it
-        // requires of MToon.
-        let readsMToon = supported.contains(GLTFExtension.materialsMToon.rawValue)
         if readsMToon, gltf.extensionsRequired.contains(GLTFExtension.materialsMToon.rawValue) {
             try validateMToonIsReadable()
         }

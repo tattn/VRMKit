@@ -173,7 +173,8 @@ final class GLTFSceneBuilder {
     /// Fails the load when the file requires an extension this renderer does not
     /// implement, or leans on one past what is implemented of it.
     private func validateRequiredExtensions() throws {
-        try resources.reader().validateRequiredExtensions(supported: resources.supportedRequiredExtensions)
+        try resources.reader().validateRequiredExtensions(supported: resources.supportedRequiredExtensions,
+                                                          readsMToon: false)
     }
 
     func node(withNodeIndex index: Int) throws -> Entity {
