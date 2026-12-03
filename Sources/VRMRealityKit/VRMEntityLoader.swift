@@ -29,10 +29,10 @@ public final class VRMEntityLoader {
     /// See ``GLTFEntityLoader/compensatesToneMapping``.
     public let compensatesToneMapping: Bool
 
-    /// See ``GLTFAsset/load(vrm:preparesFirstPerson:additions:)``.
+    /// See ``GLTFAsset/load(vrm:preparesFirstPerson:additions:decidesCutoutCoverage:)``.
     public let preparesFirstPerson: Bool
 
-    /// See ``GLTFAsset/load(vrm:preparesFirstPerson:additions:)``.
+    /// See ``GLTFAsset/load(vrm:preparesFirstPerson:additions:decidesCutoutCoverage:)``.
     public let additions: VRMAssetAdditions?
 
     /// See ``GLTFEntityLoader/renderResources``.

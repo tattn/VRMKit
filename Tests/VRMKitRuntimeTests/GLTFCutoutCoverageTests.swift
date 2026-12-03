@@ -111,12 +111,12 @@ struct GLTFCutoutCoverageTests {
         // Core Graphics draws from the bottom, so this clears the top-left texel.
         context.clear(CGRect(x: 0, y: 1, width: 1, height: 1))
         let image = try #require(context.makeImage())
-        let plane = try #require(Coverage.AlphaPlane(image))
+        let plane = try #require(try Coverage.AlphaPlane(image))
         #expect(plane.alpha == [0, 255, 255, 255])
 
         let opaque = try #require(CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
                                             space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        #expect(Coverage.AlphaPlane(try #require(opaque.makeImage())) == nil)
+        #expect(try Coverage.AlphaPlane(try #require(opaque.makeImage())) == nil)
     }
 
     /// The plane is read a few rows at a time, which has to read what one draw of the
@@ -149,7 +149,7 @@ struct GLTFCutoutCoverageTests {
             try textures.image(at: 3),
         ]
         for image in images {
-            let plane = try #require(Coverage.AlphaPlane(image))
+            let plane = try #require(try Coverage.AlphaPlane(image))
             let whole = try alphaOfOneDraw(image)
             #expect(whole.contains { $0 != whole[0] })
             #expect(plane.alpha == whole)

@@ -467,18 +467,42 @@ package struct GLTFAssetReader: Sendable {
         if let unsupported = gltf.extensionsRequired.first(where: { !supported.contains($0) }) {
             throw VRMError._notSupported("this glTF requires the \(unsupported) extension")
         }
+        // Where MToon is read here rather than by a renderer's own shader, so is what it
+        // requires of MToon.
+        let readsMToon = supported.contains(GLTFExtension.materialsMToon.rawValue)
+        if readsMToon, gltf.extensionsRequired.contains(GLTFExtension.materialsMToon.rawValue) {
+            try validateMToonIsReadable()
+        }
         if gltf.extensionsRequired.contains(GLTFExtension.textureTransform.rawValue) {
-            try validateTextureTransformsAreReadable()
+            try validateTextureTransformsAreReadable(readsMToon: readsMToon)
         }
         try profile?.validateRequiredExtensionsAreRenderable(of: gltf)
+    }
+
+    /// A MToon material of a spec version ``GLTFMaterialData`` does not read would draw as
+    /// Unlit, which a document requiring MToon rules out.
+    private func validateMToonIsReadable() throws {
+        for index in gltf.materials.indices {
+            let resolution = MToonMaterialDescriptor.resolve(material: gltf.materials[index],
+                                                             materialProperty: profile?.vrm0MaterialProperty(atMaterialIndex: index))
+            if case .unsupportedVersion(let specVersion) = resolution {
+                throw VRMError._notSupported(
+                    "this glTF requires VRMC_materials_mtoon, and material \(index) is of specVersion \(specVersion), which cannot be read"
+                )
+            }
+        }
     }
 
     /// A material reads its textures through one UV set and one UV transform
     /// (``GLTFMaterialData/texCoord``, ``GLTFMaterialData/uvTransform``), so a document
     /// requiring `KHR_texture_transform` cannot give its textures others.
-    private func validateTextureTransformsAreReadable() throws {
+    private func validateTextureTransformsAreReadable(readsMToon: Bool) throws {
         for (index, material) in gltf.materials.enumerated() {
-            let textures = Self.sampledTextures(of: material)
+            let mtoon = readsMToon
+                ? MToonMaterialDescriptor.resolve(material: material,
+                                                  materialProperty: profile?.vrm0MaterialProperty(atMaterialIndex: index)).descriptor
+                : nil
+            let textures = mtoon?.uvAccessedTextures ?? Self.sampledTextures(of: material)
             if let conflict = textures.textureTransformConflict(selectedTexCoord: Self.resolvedTexCoord(of: material).selected) {
                 throw VRMError._notSupported(
                     "this glTF requires KHR_texture_transform, and material \(index) \(conflict), which cannot be drawn"

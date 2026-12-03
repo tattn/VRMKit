@@ -31,7 +31,10 @@ package enum GLTFCutoutCoverage {
         private static let rowsPerDraw = 64
 
         /// Nil for an image without an alpha channel, which is opaque everywhere.
-        package init?(_ image: CGImage) {
+        ///
+        /// - Throws: when the alpha cannot be drawn out of the image, which tells nothing
+        ///   about it.
+        package init?(_ image: CGImage) throws {
             switch image.alphaInfo {
             case .none, .noneSkipFirst, .noneSkipLast:
                 return nil
@@ -53,7 +56,9 @@ package enum GLTFCutoutCoverage {
                                           bytesPerRow: 0,
                                           space: space,
                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-                  let pixels = context.data else { return nil }
+                  let pixels = context.data else {
+                throw VRMError._dataInconsistent("the alpha of a \(width)×\(height) image cannot be drawn")
+            }
             let bytesPerRow = context.bytesPerRow
             var alpha = [UInt8](repeating: 0, count: width * height)
             let bytes = pixels.assumingMemoryBound(to: UInt8.self)
@@ -167,20 +172,26 @@ package enum GLTFCutoutCoverage {
 
 #if canImport(CoreGraphics)
     /// Which of `materials` draw opaque, by material index, decided in parallel. An image
-    /// shared by several materials is read once.
+    /// shared by several materials is read once. A material whose image cannot be read stays
+    /// cut out: the read is not failed over it, and whoever draws the image decides what an
+    /// unreadable one means.
     ///
     /// - Parameter image: The image at an index, called off the caller's actor.
     package static func decide(_ materials: [Material],
                                image: @escaping @Sendable (Int) throws -> CGImage) async throws -> [Int: Bool] {
         guard !materials.isEmpty else { return [:] }
-        let planes = try await withThrowingTaskGroup(of: (Int, AlphaPlane?).self) { group in
+        let planes = try await withThrowingTaskGroup(of: (Int, ImageRead).self) { group in
             for imageIndex in Set(materials.compactMap(\.imageIndex)) {
                 group.addTask {
                     try Task.checkCancellation()
-                    return (imageIndex, AlphaPlane(try image(imageIndex)))
+                    do {
+                        return (imageIndex, .read(try AlphaPlane(image(imageIndex))))
+                    } catch {
+                        return (imageIndex, .unreadable)
+                    }
                 }
             }
-            var planes: [Int: AlphaPlane?] = [:]
+            var planes: [Int: ImageRead] = [:]
             for try await (imageIndex, plane) in group {
                 planes[imageIndex] = plane
             }
@@ -188,9 +199,10 @@ package enum GLTFCutoutCoverage {
         }
         return try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
             for material in materials {
-                let plane = material.imageIndex.flatMap { planes[$0] ?? nil }
+                let read = material.imageIndex.map { planes[$0] ?? .unreadable } ?? .read(nil)
                 group.addTask {
                     try Task.checkCancellation()
+                    guard case .read(let plane) = read else { return (material.index, false) }
                     return (material.index, material.decide(plane: plane))
                 }
             }
@@ -200,6 +212,12 @@ package enum GLTFCutoutCoverage {
             }
             return decided
         }
+    }
+
+    private enum ImageRead: Sendable {
+        /// The alpha, nil for an image without one or a material without an image.
+        case read(AlphaPlane?)
+        case unreadable
     }
 #endif
 

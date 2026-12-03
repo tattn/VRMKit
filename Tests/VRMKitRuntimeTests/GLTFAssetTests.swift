@@ -166,6 +166,24 @@ struct GLTFAssetTests {
         let undecided = try await GLTFAsset.load(vrm: try VRM(data: data), decidesCutoutCoverage: false)
         #expect(undecided.materials[0].resolvedAlphaMode == .MASK)
     }
+
+    /// A base color image that cannot be decoded tells nothing of its alpha, so the material
+    /// stays MASK, and the read does not fail over it.
+    @Test
+    func testAMaskMaterialWithAnUnreadableImageStaysMask() async throws {
+        let data = try VRMSampleAsset.seedSan.rewritingJSON { json in
+            var materials = json.objects("materials")
+            materials[0]["alphaMode"] = .string("MASK")
+            json["materials"] = .objects(materials)
+            let texture = try #require(materials[0].object("pbrMetallicRoughness")?.object("baseColorTexture")?["index"]?.intValue)
+            let image = try #require(json.objects("textures")[texture]["source"]?.intValue)
+            var images = json.objects("images")
+            images[image] = ["uri": .string("data:image/png;base64,AAAA"), "mimeType": .string("image/png")]
+            json["images"] = .objects(images)
+        }
+        let read = try await GLTFAsset.load(vrm: try VRM(data: data))
+        #expect(read.materials[0].resolvedAlphaMode == .MASK)
+    }
 #endif
 
     /// A document requiring what the read cannot honor fails it, rather than reading as if
@@ -193,6 +211,32 @@ struct GLTFAssetTests {
         }
         await #expect(throws: VRMError.self) {
             try await GLTFAsset.load(vrm: try VRM(data: requiring("VRMC_springBone", springBoneSpecVersion: "999.0")))
+        }
+    }
+
+    /// A MToon material of a spec version this does not read would draw as Unlit, which a
+    /// document requiring MToon rules out; without the requirement it reads as Unlit.
+    @Test(arguments: [true, false])
+    func testAnUnreadableMToonVersionFailsTheReadOnlyWhenRequired(required: Bool) async throws {
+        let data = try VRMSampleAsset.seedSan.rewritingJSON { json in
+            if required {
+                json["extensionsRequired"] = .strings(["VRMC_materials_mtoon"])
+            }
+            var materials = json.objects("materials")
+            let index = try #require(materials.firstIndex { $0.object("extensions")?.object("VRMC_materials_mtoon") != nil })
+            var extensions = materials[index].object("extensions") ?? [:]
+            var mtoon = extensions.object("VRMC_materials_mtoon") ?? [:]
+            mtoon.set("specVersion", "999.0")
+            extensions.set("VRMC_materials_mtoon", mtoon)
+            materials[index].set("extensions", extensions)
+            json["materials"] = .objects(materials)
+        }
+        if required {
+            await #expect(throws: VRMError.self) {
+                try await GLTFAsset.load(vrm: try VRM(data: data))
+            }
+        } else {
+            _ = try await GLTFAsset.load(vrm: try VRM(data: data))
         }
     }
 

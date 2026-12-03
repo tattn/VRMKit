@@ -16,8 +16,12 @@ extension GLTFSceneBuilder {
         if let decided = resources.cutoutsDrawnOpaque[index] { return decided }
         var decided = false
         if let material = try? cutoutCoverage(ofMaterialAt: index) {
-            let plane = try? material.imageIndex.map { try image(withImageIndex: $0) }.flatMap(GLTFCutoutCoverage.AlphaPlane.init)
-            decided = material.decide(plane: plane)
+            do {
+                let plane = try material.imageIndex.flatMap { try GLTFCutoutCoverage.AlphaPlane(image(withImageIndex: $0)) }
+                decided = material.decide(plane: plane)
+            } catch {
+                // An image that cannot be read leaves the material cut out.
+            }
         }
         resources.cutoutsDrawnOpaque[index] = decided
         return decided
