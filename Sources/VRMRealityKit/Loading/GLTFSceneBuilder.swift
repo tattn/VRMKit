@@ -299,7 +299,7 @@ final class GLTFSceneBuilder {
                          shaded: try materialIndex.map { try shadedMaterial(withMaterialIndex: $0) }
                              ?? GLTFShadedMaterial(material: Self.defaultMaterial()))
         }
-        let skeleton = try mesh.skinIndex.map { try skeleton(withSkinIndex: $0) }
+        let skeleton = try mesh.skinIndex.map { try self.skeleton(withSkinIndex: $0) }
         // One vertex array for the whole mesh: every entity drawing it, render passes
         // and render-queue groups alike, deforms from the same source and draws its own
         // slots of it, so the vertices are skinned once per frame, not once per entity.
@@ -1193,7 +1193,7 @@ final class GLTFSceneBuilder {
             guard let skinIndex = modelEntity.components[GLTFSkinIndexComponent.self]?.skinIndex else {
                 continue
             }
-            let skeleton = try skeleton(withSkinIndex: skinIndex)
+            let skeleton = try self.skeleton(withSkinIndex: skinIndex)
             let jointEntities: [Entity]
             if let cached = jointEntitiesBySkin[skinIndex] {
                 jointEntities = cached
