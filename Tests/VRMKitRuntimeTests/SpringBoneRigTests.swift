@@ -582,13 +582,16 @@ struct SpringBoneRigTests {
         try Self.build(springs: [[2, 3]], centers: [0])
     }
 
-    /// A center another spring swings would move under the spring hanging in it.
+    /// `VRMC_springBone` keeps a spring's center out of what other springs swing, but UniVRM
+    /// swings such a model, and so does the rig.
     @Test
-    func testACenterAnotherSpringSwingsIsRefused() throws {
-        #expect(throws: VRMError.self) {
-            try Self.build(springs: [[1, 2], [3, 4]], centers: [nil, 2])
-        }
-        try Self.build(springs: [[1, 2], [3, 4]], centers: [nil, 0])
+    func testACenterAnotherSpringSwingsStillSwings() throws {
+        let (rig, nodes) = try Self.build(springs: [[1, 2], [3, 4, 5]], centers: [nil, 2])
+        rig.configuration.externalForce = SIMD3(0, -1, 0)
+        rig.update(deltaTime: SpringBoneSimulation.step * 1.5)
+
+        let posed = Set(rig.posedNodes.map(ObjectIdentifier.init))
+        #expect(posed == Set([nodes[1], nodes[3], nodes[4]].map(ObjectIdentifier.init)))
     }
 
     /// Builds the springs a `VRMC_springBone` states, by node index into one chain

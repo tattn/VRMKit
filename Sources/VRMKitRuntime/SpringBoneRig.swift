@@ -662,29 +662,19 @@ package extension SpringBoneRig {
         }
     }
 
-    /// The rules `VRMC_springBone` states across springs, which building one at a time
-    /// cannot see.
+    /// The rule `VRMC_springBone` states on where a spring hangs, which building it from its
+    /// joints alone cannot see. A center that another spring swings breaks the spec too, yet
+    /// UniVRM swings such a model, so the spring reads that center where the last update
+    /// posed it rather than refusing the model.
     private static func validateVRM1(_ jointsOfSpring: [[VRM1.SpringBone.Spring.Joint]],
                                      centers: [Int?],
                                      node: (Int) throws -> Node) throws {
-        var springOfJoint: [ObjectIdentifier: Int] = [:]
-        for (index, joints) in jointsOfSpring.enumerated() {
-            for joint in joints {
-                springOfJoint[ObjectIdentifier(try node(joint.node))] = index
-            }
-        }
         for (index, (joints, centerIndex)) in zip(jointsOfSpring, centers).enumerated() {
             guard let centerIndex, let first = joints.first else { continue }
             let center = try node(centerIndex)
             guard ancestry(of: try node(first.node)).contains(where: { $0 === center }) else {
                 throw VRMError._dataInconsistent(
                     "spring \(index) hangs in node \(centerIndex), which is neither its first joint nor above it"
-                )
-            }
-            for ancestor in ancestry(of: center) {
-                guard let other = springOfJoint[ObjectIdentifier(ancestor)], other != index else { continue }
-                throw VRMError._dataInconsistent(
-                    "spring \(index) hangs in node \(centerIndex), which spring \(other) swings"
                 )
             }
         }
