@@ -50,10 +50,12 @@ public extension JSONValue {
     /// The members of an object, empty for a value that is not one.
     var dictionaryValue: [String: JSONValue] { objectValue ?? [:] }
 
+    /// Nil for NaN or an infinity, which a document can spell as UniVRM writes them: a
+    /// field read as a number falls back or refuses the model instead of handing one on.
     var doubleValue: Double? {
         switch self {
         case .int(let value): return Double(value)
-        case .double(let value): return value
+        case .double(let value): return value.isFinite ? value : nil
         default: return nil
         }
     }

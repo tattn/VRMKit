@@ -9,6 +9,9 @@ import Foundation
 /// Its own reader rather than `JSONSerialization`, which only full Foundation has and which
 /// brings ICU with it off Apple platforms. A number without a fraction or exponent reads as
 /// ``JSONValue/int(_:)`` unless it overflows, so a rewrite spells it the way the document did.
+///
+/// It also reads the tokens `NaN`, `Infinity` and `-Infinity`, which RFC 8259 leaves out:
+/// UniVRM writes a float as .NET spells it and reads these back, so models carry them.
 struct JSONParser {
     struct Failure: Error, CustomStringConvertible {
         let message: String
@@ -52,7 +55,8 @@ struct JSONParser {
         case UInt8(ascii: "t"): try readLiteral("true"); return .bool(true)
         case UInt8(ascii: "f"): try readLiteral("false"); return .bool(false)
         case UInt8(ascii: "n"): try readLiteral("null"); return .null
-        case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"): return try readNumber()
+        case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "N"), UInt8(ascii: "I"):
+            return try readNumber()
         default: throw failure("unexpected character")
         }
     }
@@ -131,7 +135,18 @@ struct JSONParser {
 
     private mutating func readNumber() throws -> JSONValue {
         let start = offset
-        if peek() == UInt8(ascii: "-") { offset += 1 }
+        let isNegative = peek() == UInt8(ascii: "-")
+        if isNegative { offset += 1 }
+        switch peek() {
+        case UInt8(ascii: "I"):
+            try readLiteral("Infinity")
+            return .double(isNegative ? -.infinity : .infinity)
+        case UInt8(ascii: "N") where !isNegative:
+            try readLiteral("NaN")
+            return .double(.nan)
+        default:
+            break
+        }
         if peek() == UInt8(ascii: "0") {
             offset += 1
         } else {

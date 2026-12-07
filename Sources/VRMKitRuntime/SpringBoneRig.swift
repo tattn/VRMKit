@@ -608,18 +608,23 @@ package extension SpringBoneRig {
 
     func addVRM0Springs(_ secondaryAnimation: VRM0.SecondaryAnimation,
                         node: (Int) throws -> Node) throws {
+        // UniVRM 0.x writes -1 for a node it could not find and skips any index the model
+        // does not hold, so such a bone, center or collider group's node is left out alike.
         let allColliderGroups = try secondaryAnimation.colliderGroups.map { group in
-            SpringBoneRigColliderGroup(colliders: try group.colliders.map {
-                (try node(group.node), try SpringBoneColliderShape(vrm0Collider: $0))
+            guard let groupNode = Self.node(at: group.node, node) else {
+                return SpringBoneRigColliderGroup<Node>(colliders: [])
+            }
+            return SpringBoneRigColliderGroup(colliders: try group.colliders.map {
+                (groupNode, try SpringBoneColliderShape(vrm0Collider: $0))
             })
         }
-        for boneGroup in secondaryAnimation.boneGroups where !boneGroup.bones.isEmpty {
-            // VRM 0.x writes -1 for "no center", in a field it always writes.
-            let center = boneGroup.center >= 0 ? try node(boneGroup.center) : nil
-            addVRM0Spring(center: center,
-                          rootBones: try boneGroup.bones.map { try node($0) },
+        for boneGroup in secondaryAnimation.boneGroups {
+            let rootBones = boneGroup.bones.compactMap { Self.node(at: $0, node) }
+            guard !rootBones.isEmpty else { continue }
+            addVRM0Spring(center: Self.node(at: boneGroup.center, node),
+                          rootBones: rootBones,
                           setting: try SpringBoneJointSetting(vrm0BoneGroup: boneGroup),
-                          colliderGroups: try Self.colliderGroups(allColliderGroups, at: boneGroup.colliderGroups))
+                          colliderGroups: Self.colliderGroups(allColliderGroups, at: boneGroup.colliderGroups))
         }
     }
 
@@ -629,13 +634,12 @@ package extension SpringBoneRig {
         guard let springBone, VRM1.SpringBone.supports(specVersion: springBone.specVersion) else { return }
         let springs = springBone.springs ?? []
         let jointsOfSpring = Self.jointsNamedOnce(springs)
-        try Self.validateVRM1(jointsOfSpring, centers: springs.map(\.center), node: node)
         let sourceColliders = springBone.colliders ?? []
+        // UniVRM skips a collider or collider group index the model does not hold, which
+        // the official sample VRM1_Constraint_Twist_Sample_Plane.vrm carries.
         let allColliderGroups = try (springBone.colliderGroups ?? []).map { group in
-            SpringBoneRigColliderGroup<Node>(colliders: try group.colliders.map { index in
-                let collider = try sourceColliders[safe: index]
-                    ??? ._dataInconsistent("a collider group names collider \(index), "
-                                           + "and the model holds \(sourceColliders.count)")
+            SpringBoneRigColliderGroup<Node>(colliders: try group.colliders.compactMap { index in
+                guard let collider = sourceColliders[safe: index] else { return nil }
                 return (node: try node(collider.node), shape: try SpringBoneColliderShape(vrm1Collider: collider))
             })
         }
@@ -643,12 +647,13 @@ package extension SpringBoneRig {
             let jointNodes = try joints.map { try node($0.node) }
             // A chain of one joint is only a tail, so it swings nothing.
             guard jointNodes.count > 1 else { continue }
-            addVRM1Spring(center: try spring.center.map { try node($0) },
+            // UniVRM does not check that a spring hangs in its first joint or above, as
+            // the spec asks, so a center anywhere else is read where the last update posed it.
+            addVRM1Spring(center: spring.center.flatMap { Self.node(at: $0, node) },
                           chain: try zip(jointNodes, joints).map {
                               (node: $0, setting: try SpringBoneJointSetting(vrm1Joint: $1))
                           },
-                          colliderGroups: try Self.colliderGroups(allColliderGroups,
-                                                                  at: spring.colliderGroups ?? []))
+                          colliderGroups: Self.colliderGroups(allColliderGroups, at: spring.colliderGroups ?? []))
         }
     }
 
@@ -662,37 +667,15 @@ package extension SpringBoneRig {
         }
     }
 
-    /// The rule `VRMC_springBone` states on where a spring hangs, which building it from its
-    /// joints alone cannot see. A center that another spring swings breaks the spec too, yet
-    /// UniVRM swings such a model, so the spring reads that center where the last update
-    /// posed it rather than refusing the model.
-    private static func validateVRM1(_ jointsOfSpring: [[VRM1.SpringBone.Spring.Joint]],
-                                     centers: [Int?],
-                                     node: (Int) throws -> Node) throws {
-        for (index, (joints, centerIndex)) in zip(jointsOfSpring, centers).enumerated() {
-            guard let centerIndex, let first = joints.first else { continue }
-            let center = try node(centerIndex)
-            guard ancestry(of: try node(first.node)).contains(where: { $0 === center }) else {
-                throw VRMError._dataInconsistent(
-                    "spring \(index) hangs in node \(centerIndex), which is neither its first joint nor above it"
-                )
-            }
-        }
+    /// The node at `index`, nil for an index the model does not hold.
+    private static func node(at index: Int, _ node: (Int) throws -> Node) -> Node? {
+        try? node(index)
     }
 
-    private static func ancestry(of node: Node) -> some Sequence<Node> {
-        sequence(first: node) { $0.runtimeParent }
-    }
-
-    /// The collider groups a spring names. One naming a group the model does not hold
-    /// is refused rather than swung without it.
+    /// The collider groups a spring names, leaving out an index the model does not hold.
     private static func colliderGroups(_ groups: [SpringBoneRigColliderGroup<Node>],
-                                       at indices: [Int]) throws -> [SpringBoneRigColliderGroup<Node>] {
-        try indices.map { index in
-            try groups[safe: index]
-                ??? ._dataInconsistent("a spring names collider group \(index), "
-                                       + "and the model holds \(groups.count)")
-        }
+                                       at indices: [Int]) -> [SpringBoneRigColliderGroup<Node>] {
+        indices.compactMap { groups[safe: $0] }
     }
 
     /// A VRM 0.x bone group: every bone below each root swings, on the one setting the

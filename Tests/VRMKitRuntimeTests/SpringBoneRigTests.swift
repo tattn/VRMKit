@@ -572,14 +572,51 @@ struct SpringBoneRigTests {
         #expect(Set(posed) == Set([nodes[1], nodes[2], nodes[4]].map(ObjectIdentifier.init)))
     }
 
-    /// `VRMC_springBone` has a spring's center be its first joint or a node above it.
+    /// `VRMC_springBone` has a spring's center be its first joint or a node above it, but
+    /// UniVRM swings one hanging anywhere, and so does the rig. One the model does not hold
+    /// is no center.
+    @Test(arguments: [4, 99])
+    func testACenterNeitherAtNorAboveTheFirstJointStillSwings(center: Int) throws {
+        let (rig, nodes) = try Self.build(springs: [[2, 3]], centers: [center])
+        rig.configuration.externalForce = SIMD3(0, -1, 0)
+        rig.update(deltaTime: SpringBoneSimulation.step * 1.5)
+
+        #expect(rig.posedNodes.map(ObjectIdentifier.init) == [ObjectIdentifier(nodes[2])])
+    }
+
+    /// UniVRM skips a collider or collider group index the model does not hold, which
+    /// the official sample VRM1_Constraint_Twist_Sample_Plane.vrm carries, rather than
+    /// refusing the model.
     @Test
-    func testACenterBelowTheSpringsFirstJointIsRefused() throws {
-        #expect(throws: VRMError.self) {
-            try Self.build(springs: [[2, 3]], centers: [4])
-        }
-        try Self.build(springs: [[2, 3]], centers: [2])
-        try Self.build(springs: [[2, 3]], centers: [0])
+    func testAColliderOrGroupTheModelDoesNotHoldIsLeftOut() throws {
+        let (rig, nodes) = try Self.build(springs: [[1, 2]],
+                                          colliderGroups: [[0, 5]],
+                                          springColliderGroups: [[0, 3]])
+        rig.configuration.externalForce = SIMD3(0, -1, 0)
+        rig.update(deltaTime: SpringBoneSimulation.step * 1.5)
+
+        #expect(rig.posedNodes.map(ObjectIdentifier.init) == [ObjectIdentifier(nodes[1])])
+    }
+
+    /// UniVRM 0.x writes -1 for a node it could not find, and skips a bone, center or
+    /// collider group's node the model does not hold.
+    @Test
+    func testAVRM0NodeTheModelDoesNotHoldIsLeftOut() throws {
+        let (root, chain) = Self.chain(length: 3)
+        let all = [root] + chain
+        let secondaryAnimation = try JSONValue(parsing: Data("""
+            {"boneGroups": [{"bones": [-1, 2, 99], "center": 99, "colliderGroups": [0, 1, 7]},
+                            {"bones": [-1], "center": -1}],
+             "colliderGroups": [{"node": -1, "colliders": [{"radius": 0.1}]},
+                                {"node": 1, "colliders": [{"radius": 0.1}]}]}
+            """.utf8)).decode(VRM0.SecondaryAnimation.self)
+
+        let rig = SpringBoneRig<TestRuntimeNode>()
+        try rig.addVRM0Springs(secondaryAnimation, node: Self.node(in: all))
+        rig.configuration.externalForce = SIMD3(0, -1, 0)
+        rig.update(deltaTime: SpringBoneSimulation.step * 1.5)
+
+        #expect(Set(rig.posedNodes.map(ObjectIdentifier.init)) == Set(chain[1...].map(ObjectIdentifier.init)))
     }
 
     /// `VRMC_springBone` keeps a spring's center out of what other springs swing, but UniVRM
@@ -595,24 +632,43 @@ struct SpringBoneRigTests {
     }
 
     /// Builds the springs a `VRMC_springBone` states, by node index into one chain
-    /// hanging off a root.
+    /// hanging off a root. The model holds one collider when it states collider groups.
     /// - Returns: The rig, and the nodes the springs index: the root, then the chain.
     @discardableResult
     private static func build(springs: [[Int]],
-                              centers: [Int?] = []) throws -> (rig: SpringBoneRig<TestRuntimeNode>, nodes: [TestRuntimeNode]) {
+                              centers: [Int?] = [],
+                              colliderGroups: [[Int]] = [],
+                              springColliderGroups: [[Int]] = []) throws
+        -> (rig: SpringBoneRig<TestRuntimeNode>, nodes: [TestRuntimeNode]) {
         let (root, nodes) = chain(length: 5)
         let all = [root] + nodes
-        let stated = zip(springs, centers + Array(repeating: nil, count: springs.count)).map {
-            var spring: [String: JSONValue] = ["joints": .array($0.map { ["node": .int($0)] })]
-            spring["center"] = $1.map(JSONValue.int)
+        let stated = springs.enumerated().map { index, joints in
+            var spring: [String: JSONValue] = ["joints": .array(joints.map { ["node": .int($0)] })]
+            spring["center"] = (centers[safe: index] ?? nil).map(JSONValue.int)
+            spring["colliderGroups"] = springColliderGroups[safe: index].map(JSONValue.numbers)
             return JSONValue.object(spring)
         }
-        let springBone = try JSONValue.object(["specVersion": "1.0", "springs": .array(stated)])
-            .decode(VRM1.SpringBone.self)
+        let springBone = try JSONValue.object([
+            "specVersion": "1.0",
+            "springs": .array(stated),
+            "colliders": .array(Array(repeating: ["node": 0, "shape": ["sphere": ["radius": 0.1]]],
+                                      count: colliderGroups.isEmpty ? 0 : 1)),
+            "colliderGroups": .array(colliderGroups.map { ["colliders": .numbers($0)] }),
+        ]).decode(VRM1.SpringBone.self)
 
         let rig = SpringBoneRig<TestRuntimeNode>()
-        try rig.addVRM1Springs(springBone) { all[$0] }
+        try rig.addVRM1Springs(springBone, node: node(in: all))
         return (rig, all)
+    }
+
+    /// Resolves a node index as ``VRMInstance`` does, refusing one the model does not hold.
+    private static func node(in nodes: [TestRuntimeNode]) -> (Int) throws -> TestRuntimeNode {
+        { index in
+            guard nodes.indices.contains(index) else {
+                throw VRMError._dataInconsistent("node \(index) is not part of this model's pose")
+            }
+            return nodes[index]
+        }
     }
 
     /// A non-uniform scale above a rotation shears the matrix below it, which no

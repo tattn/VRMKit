@@ -69,10 +69,27 @@ struct JSONValueTests {
         #expect(try JSONValue(parsing: Data([0xEF, 0xBB, 0xBF] + Array("[true]".utf8))) == .array([.bool(true)]))
     }
 
+    /// UniVRM writes a float as .NET spells it, `NaN` and `Infinity` included, and reads
+    /// those back. A field read as a number still does not take one.
+    @Test
+    func testParsingReadsTheNonFiniteTokensUniVRMWrites() throws {
+        let value = try JSONValue(parsing: Data("[NaN, Infinity, -Infinity, -1]".utf8))
+        let elements = try #require(value.arrayValue)
+
+        guard case .double(let nan) = elements[0] else {
+            Issue.record("NaN reads as \(elements[0])")
+            return
+        }
+        #expect(nan.isNaN)
+        #expect(elements[1...] == [.double(.infinity), .double(-.infinity), .int(-1)])
+        #expect(elements.map(\.doubleValue) == [nil, nil, nil, -1])
+        #expect(throws: DecodingError.self) { try elements[1].decode(Double.self) }
+    }
+
     /// Text that is not JSON fails to load rather than reading as something else.
     @Test(arguments: [
         "", "[1,]", "{\"a\" 1}", "{\"a\": 1,}", "[01]", "[1.]", "[.5]", "[-]", "[1e]", "\"open", "tru",
-        "[1] 2", "\"\u{1}\"", #""\ud83d""#, #""\ude00""#, #""\x""#, "{1: 2}",
+        "[1] 2", "\"\u{1}\"", "nan", "Inf", "-Inf", "+Infinity", "-NaN", #""\ud83d""#, #""\ude00""#, #""\x""#, "{1: 2}",
         String(repeating: "[", count: 1_000) + String(repeating: "]", count: 1_000),
     ])
     func testParsingRejectsWhatIsNotJSON(_ text: String) {

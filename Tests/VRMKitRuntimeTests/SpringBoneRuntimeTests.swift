@@ -29,13 +29,31 @@ struct SpringBoneRuntimeTests {
         #expect(setting.hitRadius == 0.0)
     }
 
-    /// A joint the simulation cannot swing fails the model rather than swinging
-    /// on a negative stiffness, or on a drag force that grows last frame's move
-    /// instead of damping it.
-    @Test(arguments: [#"{"node": 3, "dragForce": 1.5}"#,
-                      #"{"node": 3, "stiffness": -1}"#,
-                      #"{"node": 3, "gravityPower": -1}"#])
-    func testAJointOutsideTheRangesItsSpecStatesIsRefused(json: String) throws {
+    /// UniVRM swings a joint whose values lie outside the ranges `VRMC_springBone` states,
+    /// which a model migrated from VRM 0.x carries, so each is read as the nearest value
+    /// that swings alike: no stiffness or hit radius, a drag force in 0...1, and a negative
+    /// gravity power pulling against the gravity direction.
+    @Test
+    func testAJointOutsideTheRangesItsSpecStatesIsReadAsTheNearestValue() throws {
+        let joint = try JSONDecoder().decode(
+            VRM1.SpringBone.Spring.Joint.self,
+            from: Data(#"{"node": 3, "stiffness": -1, "gravityPower": -0.5, "dragForce": 1.5, "hitRadius": -0.1}"#.utf8)
+        )
+
+        let setting = try SpringBoneJointSetting(vrm1Joint: joint)
+
+        #expect(setting.stiffnessForce == 0)
+        #expect(setting.gravityDir * setting.gravityPower == SIMD3<Float>(0, 0.5, 0))
+        #expect(setting.dragForce == 1)
+        #expect(setting.hitRadius == 0)
+    }
+
+    /// A value past what a `Float` holds has no nearest one that swings, and would leave
+    /// NaN in every tail measured against it.
+    @Test(arguments: [#"{"node": 3, "stiffness": 1e100}"#,
+                      #"{"node": 3, "dragForce": -1e100}"#,
+                      #"{"node": 3, "hitRadius": -1e100}"#])
+    func testAJointOfAValueNoFloatHoldsIsRefused(json: String) throws {
         let joint = try JSONDecoder().decode(VRM1.SpringBone.Spring.Joint.self, from: Data(json.utf8))
 
         #expect(throws: VRMError.self) { try SpringBoneJointSetting(vrm1Joint: joint) }
@@ -53,12 +71,16 @@ struct SpringBoneRuntimeTests {
         }
     }
 
+    /// UniVRM swings a collider of a negative radius, in either version.
     @Test
-    func testAColliderWithANegativeRadiusIsRefused() throws {
+    func testAColliderWithANegativeRadiusIsReadAsNone() throws {
         let json = #"{"node": 0, "shape": {"sphere": {"offset": [0, 0, 0], "radius": -1}}}"#
         let collider = try JSONDecoder().decode(VRM1.SpringBone.Collider.self, from: Data(json.utf8))
+        let vrm0Collider = try JSONDecoder().decode(VRM0.SecondaryAnimation.ColliderGroup.Collider.self,
+                                                    from: Data(#"{"radius": -1}"#.utf8))
 
-        #expect(throws: VRMError.self) { try SpringBoneColliderShape(vrm1Collider: collider) }
+        #expect(try SpringBoneColliderShape(vrm1Collider: collider) == .sphere(offset: .zero, radius: 0))
+        #expect(try SpringBoneColliderShape(vrm0Collider: vrm0Collider) == .sphere(offset: .zero, radius: 0))
     }
 
     /// VRM 0.x states a collider in Unity's space. VRoid puts the head's collider a little

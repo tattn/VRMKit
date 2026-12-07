@@ -83,10 +83,7 @@ package enum SpringBoneColliderShape: Equatable {
 
     package init(vrm0Collider collider: VRM0.SecondaryAnimation.ColliderGroup.Collider) throws {
         let offset = VRM0.nodeSpace(collider.offset)
-        let radius = Float(collider.radius)
-        try VRMSpringBoneParameters.requireFinite(offset, named: "collider offset")
-        try VRMSpringBoneParameters.requireFiniteNonnegative(radius, named: "collider radius")
-        self = .sphere(offset: offset, radius: radius)
+        self = try Self.validatedSphere(offset: offset, radius: Float(collider.radius), inside: false)
     }
 
     /// The shape `VRMC_springBone_extended_collider` gives the collider when it carries
@@ -121,8 +118,7 @@ package enum SpringBoneColliderShape: Equatable {
 
     private static func validatedSphere(offset: SIMD3<Float>, radius: Float, inside: Bool) throws -> Self {
         try VRMSpringBoneParameters.requireFinite(offset, named: "collider offset")
-        try VRMSpringBoneParameters.requireFiniteNonnegative(radius, named: "collider radius")
-        return .sphere(offset: offset, radius: radius, inside: inside)
+        return .sphere(offset: offset, radius: try validatedRadius(radius), inside: inside)
     }
 
     private static func validatedCapsule(offset: SIMD3<Float>,
@@ -131,8 +127,15 @@ package enum SpringBoneColliderShape: Equatable {
                                          inside: Bool) throws -> Self {
         try VRMSpringBoneParameters.requireFinite(offset, named: "collider offset")
         try VRMSpringBoneParameters.requireFinite(tail, named: "collider tail")
+        return .capsule(offset: offset, tail: tail, radius: try validatedRadius(radius), inside: inside)
+    }
+
+    /// UniVRM swings a collider of a negative radius without checking it, which keeps joints
+    /// out of no more than a collider of none.
+    private static func validatedRadius(_ radius: Float) throws -> Float {
+        let radius = VRMSpringBoneParameters.nearestNonnegative(radius)
         try VRMSpringBoneParameters.requireFiniteNonnegative(radius, named: "collider radius")
-        return .capsule(offset: offset, tail: tail, radius: radius, inside: inside)
+        return radius
     }
 
     package func world(in localToWorld: simd_float4x4) -> SpringBoneCollider {
@@ -193,30 +196,42 @@ package struct SpringBoneJointSetting {
         self.limit = limit
     }
 
-    /// UniVRM adds a VRM 0.x hit radius to the collider's without checking it, so models
-    /// with a negative one swing there; it is read as no radius instead of refusing them.
-    /// It also multiplies the gravity direction by the power as written, so a negative
-    /// power (which older Blender exporters let through) is read as the opposite direction.
     package init(vrm0BoneGroup group: VRM0.SecondaryAnimation.BoneGroup) throws {
-        let hitRadius = Float(group.hitRadius)
-        let gravityPower = Float(group.gravityPower)
-        let gravityDir = VRM0.nodeSpace(group.gravityDir)
-        self.init(stiffnessForce: Float(group.stiffness),
-                  gravityPower: abs(gravityPower),
-                  gravityDir: gravityPower < 0 ? -gravityDir : gravityDir,
-                  dragForce: Float(group.dragForce),
-                  hitRadius: hitRadius < 0 ? 0 : hitRadius)
-        try validate()
+        try self.init(read: Float(group.stiffness),
+                      gravityPower: Float(group.gravityPower),
+                      gravityDir: VRM0.nodeSpace(group.gravityDir),
+                      dragForce: Float(group.dragForce),
+                      hitRadius: Float(group.hitRadius),
+                      limit: nil)
     }
 
     /// Fills in what the joint leaves out with the `VRMC_springBone` defaults.
     package init(vrm1Joint joint: VRM1.SpringBone.Spring.Joint) throws {
-        self.init(stiffnessForce: joint.stiffness.map(Float.init) ?? VRMSpringBoneDefaults.stiffness,
-                  gravityPower: joint.gravityPower.map(Float.init) ?? VRMSpringBoneDefaults.gravityPower,
-                  gravityDir: joint.gravityDir,
-                  dragForce: joint.dragForce.map(Float.init) ?? VRMSpringBoneDefaults.dragForce,
-                  hitRadius: joint.hitRadius.map(Float.init) ?? VRMSpringBoneDefaults.hitRadius,
-                  limit: try joint.limit().map(SpringBoneLimit.init(vrm1Limit:)))
+        try self.init(read: joint.stiffness.map(Float.init) ?? VRMSpringBoneDefaults.stiffness,
+                      gravityPower: joint.gravityPower.map(Float.init) ?? VRMSpringBoneDefaults.gravityPower,
+                      gravityDir: joint.gravityDir,
+                      dragForce: joint.dragForce.map(Float.init) ?? VRMSpringBoneDefaults.dragForce,
+                      hitRadius: joint.hitRadius.map(Float.init) ?? VRMSpringBoneDefaults.hitRadius,
+                      limit: try joint.limit().map(SpringBoneLimit.init(vrm1Limit:)))
+    }
+
+    /// UniVRM swings the values a model states without checking their ranges, and models
+    /// migrated from or exported for it carry values outside them, so each is read as the
+    /// nearest one that swings alike: UniVRM multiplies the gravity direction by the power,
+    /// so a negative power is the opposite direction; a negative stiffness or hit radius,
+    /// which the simulation cannot keep stable, is none, and a drag force is held to 0...1.
+    private init(read stiffnessForce: Float,
+                 gravityPower: Float,
+                 gravityDir: SIMD3<Float>,
+                 dragForce: Float,
+                 hitRadius: Float,
+                 limit: SpringBoneLimit?) throws {
+        self.init(stiffnessForce: VRMSpringBoneParameters.nearestNonnegative(stiffnessForce),
+                  gravityPower: abs(gravityPower),
+                  gravityDir: gravityPower < 0 ? -gravityDir : gravityDir,
+                  dragForce: VRMSpringBoneParameters.nearestDragForce(dragForce),
+                  hitRadius: VRMSpringBoneParameters.nearestNonnegative(hitRadius),
+                  limit: limit)
         try validate()
     }
 

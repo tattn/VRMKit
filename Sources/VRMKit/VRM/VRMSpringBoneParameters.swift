@@ -3,6 +3,17 @@ import SIMDCompat
 /// The ranges a spring bone parameter is read and written in, so adding a spring and
 /// simulating one agree. VRM 0.x states none, so its runtime's ranges are used.
 package enum VRMSpringBoneParameters {
+    /// The nearest value not negative, for reading a model UniVRM swings although it states
+    /// a negative one. One that is not finite is left as it is for the checks to refuse.
+    package static func nearestNonnegative(_ value: Float) -> Float {
+        value.isFinite ? max(value, 0) : value
+    }
+
+    /// The nearest drag force in 0...1, as ``nearestNonnegative(_:)`` reads.
+    package static func nearestDragForce(_ dragForce: Float) -> Float {
+        dragForce.isFinite ? min(max(dragForce, 0), 1) : dragForce
+    }
+
     /// NaN spreads from one tail to every position it is measured against, and a
     /// negative stiffness or radius pulls the wrong way.
     package static func requireFiniteNonnegative(_ value: Float,
