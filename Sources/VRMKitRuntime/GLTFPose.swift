@@ -179,11 +179,13 @@ public final class GLTFPose {
     /// stops there: a chain posed root to tip invalidates each node once.
     private func invalidateModel(below index: Int) {
         guard isModelValid[index] else { return }
+        isModelValid[index] = false
         invalidationStack.append(index)
         while let node = invalidationStack.popLast() {
-            guard isModelValid[node] else { continue }
-            isModelValid[node] = false
-            invalidationStack.append(contentsOf: childIndices[node])
+            for child in childIndices[node] where isModelValid[child] {
+                isModelValid[child] = false
+                invalidationStack.append(child)
+            }
         }
     }
 
@@ -224,6 +226,8 @@ package final class GLTFPoseNode: VRMRuntimeNode {
     }
 
     package var localMatrix: simd_float4x4 { pose.localMatrix(ofNode: index) }
+
+    package var localTranslation: SIMD3<Float> { pose.localTransform(ofNode: index).translation }
 
     package var localRotation: simd_quatf { pose.localTransform(ofNode: index).rotation }
 

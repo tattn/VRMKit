@@ -13,6 +13,8 @@ package protocol VRMRuntimeNode: AnyObject {
     var runtimeChildren: [RuntimeNode] { get }
 
     var localMatrix: simd_float4x4 { get }
+    /// The translation ``localMatrix`` carries.
+    var localTranslation: SIMD3<Float> { get }
     var localRotation: simd_quatf { get }
 
     /// Writes the rotation back, leaving the translation and the scale alone.
@@ -45,13 +47,27 @@ extension VRMRuntimeNode {
         SpringBoneWorldTransform(matrix: parent.matrix * localMatrix,
                                  rotation: parent.rotation * localRotation)
     }
+
+    /// Where ``worldTransform(under:)`` puts this node, which its own rotation and scale do
+    /// not move, without composing the matrix.
+    func worldPosition(under parent: SpringBoneWorldTransform) -> SIMD3<Float> {
+        let position = simd_mul(parent.matrix, SIMD4(localTranslation, 1))
+        return SIMD3(position.x, position.y, position.z)
+    }
 }
 
 extension simd_quatf {
     /// Whether no component differs from `other` by more than `tolerance`. A quaternion
     /// and its negation are the same rotation.
     func isSameRotation(as other: simd_quatf, tolerance: Float) -> Bool {
-        simd_reduce_max(simd_abs(vector - other.vector)) <= tolerance
-            || simd_reduce_max(simd_abs(vector + other.vector)) <= tolerance
+        Self.isWithin(tolerance, vector - other.vector) || Self.isWithin(tolerance, vector + other.vector)
+    }
+
+    /// Lane by lane rather than through `simd_reduce_max`: where Apple's `simd` is not
+    /// available that is the standard library's `max()`, a loop over the lanes that is not
+    /// inlined and costs several times the comparison.
+    private static func isWithin(_ tolerance: Float, _ difference: SIMD4<Float>) -> Bool {
+        abs(difference.x) <= tolerance && abs(difference.y) <= tolerance
+            && abs(difference.z) <= tolerance && abs(difference.w) <= tolerance
     }
 }

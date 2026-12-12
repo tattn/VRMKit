@@ -45,7 +45,10 @@ package extension simd_quatf {
     var safelyNormalized: simd_quatf {
         guard vector.x.isFinite, vector.y.isFinite,
               vector.z.isFinite, vector.w.isFinite else { return quat_identity_float }
-        let largest = simd_abs(vector).max()
+        // Lane by lane: the standard library's `max()` is a loop over the lanes that is not
+        // inlined, which costs more than the rest of this on every node matrix composed.
+        let magnitude = simd_abs(vector)
+        let largest = max(max(magnitude.x, magnitude.y), max(magnitude.z, magnitude.w))
         guard largest > 0 else { return quat_identity_float }
         return simd_quatf(vector: simd_normalize(vector / largest))
     }
@@ -64,7 +67,8 @@ package extension simd_float4x4 {
 
     func multiplyPoint(_ v: SIMD3<Float>) -> SIMD3<Float> {
         let result = simd_mul(self, SIMD4<Float>(v.x, v.y, v.z, 1))
-        guard result.w != 0 else {
+        // An affine transform leaves w at exactly 1, where dividing changes nothing.
+        guard result.w != 0, result.w != 1 else {
             return SIMD3<Float>(result.x, result.y, result.z)
         }
         return SIMD3<Float>(result.x / result.w, result.y / result.w, result.z / result.w)

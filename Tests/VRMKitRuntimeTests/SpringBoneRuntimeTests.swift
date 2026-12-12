@@ -228,4 +228,31 @@ struct SpringBoneRuntimeTests {
         }
         #expect(simd_distance(normal, simd_normalize(SIMD3(1, 1, 0))) < 1e-6)
     }
+
+    /// A joint is passed over as clear of a collider only where measuring it would have
+    /// found it clear, right up to where the two touch, and never for a collider that
+    /// keeps joints in or a plane.
+    @Test
+    func testAJointPassedOverAsClearOfAColliderIsOneMeasuredClear() {
+        let hitRadius: Float = 0.02
+        let colliders = [SpringBoneCollider(head: SIMD3(0.3, 1.2, -0.1), tail: nil, radius: 0.1),
+                         SpringBoneCollider(head: SIMD3(0.3, 1.2, -0.1), tail: SIMD3(0.5, 1.6, 0.2), radius: 0.07),
+                         SpringBoneCollider(head: .zero, tail: nil, radius: 0)]
+        for collider in colliders {
+            let reach = collider.radius + hitRadius
+            // Across the surface the joint touches at, a millionth of the reach at a time.
+            for step in -2000...2000 {
+                let point = collider.head + simd_normalize(SIMD3<Float>(-1, -0.4, 0.3)) * reach * (1 + Float(step) * 1e-6)
+                if collider.isClear(of: point, hitRadius: hitRadius) {
+                    #expect(collider.separation(of: point, hitRadius: hitRadius).distance > 0)
+                }
+            }
+            #expect(collider.isClear(of: collider.head + SIMD3(0, -1, 0), hitRadius: hitRadius))
+        }
+
+        let inside = SpringBoneCollider(head: .zero, tail: nil, radius: 0.1, kind: .inside)
+        let plane = SpringBoneCollider(head: .zero, tail: nil, radius: 0, kind: .plane(normal: SIMD3(0, 1, 0)))
+        #expect(!inside.isClear(of: SIMD3(0, 5, 0), hitRadius: hitRadius))
+        #expect(!plane.isClear(of: SIMD3(0, 5, 0), hitRadius: hitRadius))
+    }
 }

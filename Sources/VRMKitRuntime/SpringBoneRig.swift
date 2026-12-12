@@ -50,8 +50,10 @@ public struct SpringBoneConfiguration: Sendable {
 package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode == Node {
     /// One node of a spring, ordered parents first so a single pass composes the
     /// whole spring's world transforms.
+    ///
+    /// Its node is held beside it (``Spring/nodes``): a pass that writes to the links reads
+    /// a link holding a reference by copying it whole, with a retain, for every field it reads.
     private struct Link {
-        let node: Node
         /// The link this one hangs off, nil for one whose parent is outside the spring:
         /// its world transform is read from the renderer instead.
         let parent: Int?
@@ -64,6 +66,11 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         var partialCenter: PartialCenter?
         /// Nil until the joint has stepped since its tail was last started.
         var swing: Swing?
+        /// Whether another link hangs off this one.
+        var isParent = false
+        /// Where the pass over the spring last put the node, for the links that hang off it:
+        /// a step leaves it alone for a link none does.
+        var world = SpringBoneWorldTransform.identity
     }
 
     /// The local rotations a joint's last two steps swung it to, and the one between them
@@ -113,7 +120,17 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         /// Indices into the rig's collider table, shared between springs so a collider
         /// every strand of hair names is solved once a frame.
         let colliderIndices: [Int]
-        var links: [Link]
+        var links: [Link] = []
+        /// The node of each link.
+        var nodes: [Node] = []
+
+        mutating func append(_ link: Link, on node: Node) {
+            if let parent = link.parent {
+                links[parent].isParent = true
+            }
+            links.append(link)
+            nodes.append(node)
+        }
     }
 
     /// Deduplicated at build time, so a frame solves each world shape once however many
@@ -166,7 +183,6 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
     private var previousWorldColliders: [SpringBoneCollider] = []
     private var stepColliders: [SpringBoneCollider] = []
     private var springColliders: [SpringBoneCollider] = []
-    private var worlds: [SpringBoneWorldTransform] = []
 
     /// The nodes the last ``update(deltaTime:)`` wrote a rotation to, so a renderer
     /// can re-skin only those.
@@ -196,7 +212,7 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
             .enumerated().first(where: { $0.element === center }).map({ $0.offset + 1 }) else {
             throw VRMError._invalidArgument("a joint's center has to be above it")
         }
-        let swung = Set(springs.flatMap { $0.links.compactMap { $0.joint == nil ? nil : ObjectIdentifier($0.node) } })
+        let swung = swungNodes
         guard !sequence(first: center, next: { $0.runtimeParent }).contains(where: { swung.contains(ObjectIdentifier($0)) }) else {
             throw VRMError._invalidArgument("a joint's center cannot be a node a spring swings")
         }
@@ -235,13 +251,19 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         }
     }
 
+    private var swungNodes: Set<ObjectIdentifier> {
+        Set(springs.flatMap { spring in
+            zip(spring.nodes, spring.links).compactMap { $1.joint == nil ? nil : ObjectIdentifier($0) }
+        })
+    }
+
     /// Found once per node: one posed every frame would otherwise search the whole model as often.
     private func joints(under node: Node) -> [(spring: Int, link: Int)] {
         if let found = jointsUnderNode[ObjectIdentifier(node)] { return found }
         var found: [(spring: Int, link: Int)] = []
         for spring in springs.indices {
             for link in springs[spring].links.indices where springs[spring].links[link].joint != nil {
-                let joint = springs[spring].links[link].node
+                let joint = springs[spring].nodes[link]
                 if sequence(first: joint, next: { $0.runtimeParent }).contains(where: { $0 === node }) {
                     found.append((spring, link))
                 }
@@ -253,7 +275,8 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
 
     private func location(ofJoint node: Node) -> (spring: Int, link: Int)? {
         for spring in springs.indices {
-            if let link = springs[spring].links.firstIndex(where: { $0.node === node && $0.joint != nil }) {
+            if let link = springs[spring].nodes.firstIndex(where: { $0 === node }),
+               springs[spring].links[link].joint != nil {
                 return (spring, link)
             }
         }
@@ -332,9 +355,10 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
     /// posed at: a spring hanging off another's joint steps from where that joint swung to.
     private func resumeFromLastStep() {
         for spring in springs {
-            for link in spring.links {
-                guard let swing = link.swing else { continue }
-                _ = link.node.setLocalRotationIfMoved(swing.current, tolerance: SpringBoneSimulation.restTolerance)
+            for index in spring.links.indices {
+                guard let swing = spring.links[index].swing else { continue }
+                _ = spring.nodes[index].setLocalRotationIfMoved(swing.current,
+                                                                tolerance: SpringBoneSimulation.restTolerance)
             }
         }
     }
@@ -343,18 +367,22 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
     /// simulated is into a step.
     private func poseBetweenSteps() {
         let progress = Float(accumulator / SpringBoneSimulation.step)
-        for springIndex in springs.indices {
-            for index in springs[springIndex].links.indices {
-                let link = springs[springIndex].links[index]
-                guard let swing = link.swing else { continue }
-                let rotation = simd_slerp(swing.previous, swing.current, progress)
-                _ = link.node.setLocalRotationIfMoved(rotation, tolerance: SpringBoneSimulation.restTolerance)
-                // The steps moved the node as well, so whether the pose moved is told from
-                // the rotation it was last posed at.
-                if !rotation.isSameRotation(as: swing.posed, tolerance: SpringBoneSimulation.restTolerance) {
-                    springs[springIndex].links[index].swing?.posed = rotation
-                    notePosed(link.node)
-                }
+        for index in springs.indices {
+            pose(&springs[index], progress: progress)
+        }
+    }
+
+    private func pose(_ spring: inout Spring, progress: Float) {
+        for index in spring.links.indices {
+            guard let swing = spring.links[index].swing else { continue }
+            let node = spring.nodes[index]
+            let rotation = simd_slerp(swing.previous, swing.current, progress)
+            _ = node.setLocalRotationIfMoved(rotation, tolerance: SpringBoneSimulation.restTolerance)
+            // The steps moved the node as well, so whether the pose moved is told from
+            // the rotation it was last posed at.
+            if !rotation.isSameRotation(as: swing.posed, tolerance: SpringBoneSimulation.restTolerance) {
+                spring.links[index].swing?.posed = rotation
+                notePosed(node)
             }
         }
     }
@@ -415,30 +443,29 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         }
         let center = spring.centerAnchor.flatMap { isStepAtEnd ? anchorSamples[$0].currentCenter : stepAnchorCenters[$0] }
 
-        worlds.removeAll(keepingCapacity: true)
-        worlds.reserveCapacity(spring.links.count)
-
         for index in spring.links.indices {
-            let link = spring.links[index]
-            let parentWorld = parentWorld(of: link)
-            var world = link.node.worldTransform(under: parentWorld)
+            let node = spring.nodes[index]
+            let parentWorld = spring.links[index].parent.map { spring.links[$0].world }
+                ?? mountWorld(of: node, mount: spring.links[index].mount)
 
-            if var joint = link.joint {
-                if let partialCenter = link.partialCenter, let anchor = partialCenter.anchor {
+            if var joint = spring.links[index].joint {
+                if let partialCenter = spring.links[index].partialCenter, let anchor = partialCenter.anchor {
                     joint.carry(by: stepPartialCenterMotions[anchor], share: partialCenter.share)
                 }
+                // The joint turns about its head, so the head is known before the rotation
+                // is, and the world transform waits for the rotation the step settles on.
                 let rotation = joint.update(deltaTime: deltaTime,
-                                            setting: link.setting,
-                                            head: world.translation,
+                                            setting: spring.links[index].setting,
+                                            head: node.worldPosition(under: parentWorld),
                                             parentRotation: parentWorld.rotation,
-                                            center: link.partialCenter == nil ? center : nil,
+                                            center: spring.links[index].partialCenter == nil ? center : nil,
                                             colliders: springColliders,
                                             externalForce: configuration.externalForce)
                 spring.links[index].joint = joint
                 let local = parentWorld.rotation.inverse * rotation
-                var swing = link.swing ?? Swing(previous: link.node.localRotation,
-                                                current: link.node.localRotation,
-                                                posed: link.node.localRotation)
+                var swing = spring.links[index].swing ?? Swing(previous: node.localRotation,
+                                                               current: node.localRotation,
+                                                               posed: node.localRotation)
                 swing.previous = swing.current
                 swing.current = local
                 spring.links[index].swing = swing
@@ -449,11 +476,11 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
                 // The node holds the step's rotation while the steps run, for the links
                 // below and the springs hanging off it, until the update poses it between
                 // the steps.
-                if link.node.setLocalRotationIfMoved(local, tolerance: SpringBoneSimulation.restTolerance) {
-                    world = link.node.worldTransform(under: parentWorld)
-                }
+                _ = node.setLocalRotationIfMoved(local, tolerance: SpringBoneSimulation.restTolerance)
             }
-            worlds.append(world)
+            if spring.links[index].isParent {
+                spring.links[index].world = node.worldTransform(under: parentWorld)
+            }
         }
     }
 
@@ -472,14 +499,14 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
         accumulatorAtSample = accumulator
         for springIndex in springs.indices {
             let center = springs[springIndex].centerAnchor.flatMap { anchorSamples[$0].currentCenter }
-            worlds.removeAll(keepingCapacity: true)
-            worlds.reserveCapacity(springs[springIndex].links.count)
             for index in springs[springIndex].links.indices {
                 let link = springs[springIndex].links[index]
-                if atRest, let rest = link.joint?.restLocalRotation, link.node.setLocalRotationIfMoved(rest) {
-                    notePosed(link.node)
+                let node = springs[springIndex].nodes[index]
+                if atRest, let rest = link.joint?.restLocalRotation, node.setLocalRotationIfMoved(rest) {
+                    notePosed(node)
                 }
-                let world = link.node.worldTransform(under: link.parent.map { worlds[$0] } ?? currentParentWorld(of: link))
+                let world = node.worldTransform(under: link.parent.map { springs[springIndex].links[$0].world }
+                    ?? currentParentWorld(of: node))
                 if var joint = link.joint {
                     joint.hold(head: world.translation,
                                rotation: world.rotation,
@@ -487,30 +514,26 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
                     springs[springIndex].links[index].joint = joint
                     springs[springIndex].links[index].swing = nil
                 }
-                worlds.append(world)
+                springs[springIndex].links[index].world = world
             }
         }
     }
 
-    /// The world transform `link` hangs off at the step being solved: composed earlier in
-    /// this pass when its parent is a link, and otherwise the only world transform the rig
-    /// reads rather than composes.
-    private func parentWorld(of link: Link) -> SpringBoneWorldTransform {
-        if let parent = link.parent {
-            return worlds[parent]
-        }
-        switch link.mount {
-        case .renderer: return currentParentWorld(of: link)
+    /// The world transform a link whose parent is outside its spring hangs off at the step
+    /// being solved: the only world transform the rig reads rather than composes.
+    private func mountWorld(of node: Node, mount: Mount) -> SpringBoneWorldTransform {
+        switch mount {
+        case .renderer: return currentParentWorld(of: node)
         case .anchor(let index):
             return isStepAtEnd ? anchorSamples[index].current : stepAnchorWorlds[index]
         case .carried(let index):
-            let world = currentParentWorld(of: link)
+            let world = currentParentWorld(of: node)
             return isStepAtEnd ? world : stepAnchorMotions[index].apply(to: world)
         }
     }
 
-    private func currentParentWorld(of link: Link) -> SpringBoneWorldTransform {
-        link.node.runtimeParent?.worldTransform ?? .identity
+    private func currentParentWorld(of node: Node) -> SpringBoneWorldTransform {
+        node.runtimeParent?.worldTransform ?? .identity
     }
 
     private func resolveAnchorsIfNeeded() {
@@ -529,14 +552,14 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
             indexOfAnchor[ObjectIdentifier(node)] = anchors.count - 1
             return anchors.count - 1
         }
-        let swung = Set(springs.flatMap { $0.links.compactMap { $0.joint == nil ? nil : ObjectIdentifier($0.node) } })
+        let swung = swungNodes
         for springIndex in springs.indices {
             if let center = springs[springIndex].center, let index = anchor(center, levelsUp: 0) {
                 anchorSamples[index].isCenter = true
                 springs[springIndex].centerAnchor = index
             }
             for linkIndex in springs[springIndex].links.indices where springs[springIndex].links[linkIndex].parent == nil {
-                let node = springs[springIndex].links[linkIndex].node
+                let node = springs[springIndex].nodes[linkIndex]
                 // Everything below the highest node a spring swings moves with that swing,
                 // which the steps solve themselves rather than spread.
                 var levelsAboveHighestSwung: Int?
@@ -555,7 +578,7 @@ package final class SpringBoneRig<Node: VRMRuntimeNode> where Node.RuntimeNode =
             }
             for linkIndex in springs[springIndex].links.indices {
                 guard let partialCenter = springs[springIndex].links[linkIndex].partialCenter else { continue }
-                let index = anchor(springs[springIndex].links[linkIndex].node, levelsUp: partialCenter.levelsUp)
+                let index = anchor(springs[springIndex].nodes[linkIndex], levelsUp: partialCenter.levelsUp)
                 springs[springIndex].links[linkIndex].partialCenter?.anchor = index
                 if let index, !partialCenterAnchors.contains(index) {
                     partialCenterAnchors.append(index)
@@ -687,9 +710,9 @@ package extension SpringBoneRig {
         let centerTransform = center.map { SpringBoneCenter(localToWorld: $0.worldMatrix) }
         let colliderIndices = colliderIndices(for: colliderGroups)
         for root in rootBones {
-            var links: [Link] = []
-            appendVRM0Links(below: root, parent: nil, setting: setting, center: centerTransform, to: &links)
-            append(Spring(center: center, colliderIndices: colliderIndices, links: links))
+            var spring = Spring(center: center, colliderIndices: colliderIndices)
+            appendVRM0Links(below: root, parent: nil, setting: setting, center: centerTransform, to: &spring)
+            append(spring)
         }
     }
 
@@ -745,7 +768,7 @@ package extension SpringBoneRig {
                                 colliderGroups: [SpringBoneRigColliderGroup<Node>]) {
         guard let first = chain.first?.node else { return }
         let centerTransform = center.map { SpringBoneCenter(localToWorld: $0.worldMatrix) }
-        var links: [Link] = []
+        var spring = Spring(center: center, colliderIndices: colliderIndices(for: colliderGroups))
         var indexOfNode: [ObjectIdentifier: Int] = [:]
 
         /// The nodes from the spring's first joint down to `node`, both ends included,
@@ -763,15 +786,15 @@ package extension SpringBoneRig {
 
         func link(_ node: Node, setting: SpringBoneJointSetting, joint: SpringBoneJoint?) {
             if let existing = indexOfNode[ObjectIdentifier(node)] {
-                if let joint { links[existing].joint = joint }
+                if let joint { spring.links[existing].joint = joint }
                 return
             }
             for step in descent(to: node) where indexOfNode[ObjectIdentifier(step)] == nil {
-                links.append(Link(node: step,
-                                  parent: step.runtimeParent.flatMap { indexOfNode[ObjectIdentifier($0)] },
-                                  joint: step === node ? joint : nil,
-                                  setting: setting))
-                indexOfNode[ObjectIdentifier(step)] = links.count - 1
+                spring.append(Link(parent: step.runtimeParent.flatMap { indexOfNode[ObjectIdentifier($0)] },
+                                   joint: step === node ? joint : nil,
+                                   setting: setting),
+                              on: step)
+                indexOfNode[ObjectIdentifier(step)] = spring.links.count - 1
             }
         }
 
@@ -782,7 +805,7 @@ package extension SpringBoneRig {
                                    tail: tail.node.worldPosition,
                                    center: centerTransform))
         }
-        append(Spring(center: center, colliderIndices: colliderIndices(for: colliderGroups), links: links))
+        append(spring)
     }
 
     /// A spring with nothing to swing is left out rather than solved every frame for nothing.
@@ -799,7 +822,7 @@ package extension SpringBoneRig {
                                  parent: Int?,
                                  setting: SpringBoneJointSetting,
                                  center: SpringBoneCenter?,
-                                 to links: inout [Link]) {
+                                 to spring: inout Spring) {
         let tail: SIMD3<Float>?
         if let firstChild = node.runtimeChildren.first {
             tail = firstChild.worldPosition
@@ -809,13 +832,13 @@ package extension SpringBoneRig {
             tail = nil
         }
 
-        links.append(Link(node: node,
-                          parent: parent,
-                          joint: tail.flatMap { Self.joint(node: node, tail: $0, center: center) },
-                          setting: setting))
-        let index = links.count - 1
+        spring.append(Link(parent: parent,
+                           joint: tail.flatMap { Self.joint(node: node, tail: $0, center: center) },
+                           setting: setting),
+                      on: node)
+        let index = spring.links.count - 1
         for child in node.runtimeChildren {
-            appendVRM0Links(below: child, parent: index, setting: setting, center: center, to: &links)
+            appendVRM0Links(below: child, parent: index, setting: setting, center: center, to: &spring)
         }
     }
 

@@ -45,6 +45,8 @@ final class TestRuntimeNode: VRMRuntimeNode {
         return matrix
     }
 
+    var localTranslation: SIMD3<Float> { translation }
+
     var localRotation: simd_quatf { rotation }
 
     func setLocalRotation(_ rotation: simd_quatf) {

@@ -52,6 +52,17 @@ package struct SpringBoneCollider {
         return head + segment * t
     }
 
+    /// Whether a joint of `hitRadius` at `point` is clear of the collider by so much that
+    /// ``separation(of:hitRadius:)`` is sure to measure it clear, told without the square
+    /// root and the division that measuring takes: most joints are far from most colliders.
+    func isClear(of point: SIMD3<Float>, hitRadius: Float) -> Bool {
+        guard case .outside = kind else { return false }
+        let reach = radius + hitRadius
+        // The margin is far wider than what rounding moves either side by, so a joint
+        // near enough to touch always goes on to be measured.
+        return simd_length_squared(point - closestPoint(to: point)) > reach * reach * 1.001
+    }
+
     /// How far a joint of `hitRadius` at `point` is clear of the collider, negative when
     /// they overlap, and the direction that clears it, as the `VRMC_springBone` and
     /// `VRMC_springBone_extended_collider` reference implementations measure them.
@@ -340,8 +351,15 @@ package struct SpringBoneJoint {
                                  externalForce: SIMD3<Float> = .zero) -> simd_quatf {
         let restRotation = parentRotation * restLocalRotation
         let restDirection = restRotation * boneAxis
-        let currentTail = center?.world(self.currentTail) ?? self.currentTail
-        let prevTail = center?.world(self.prevTail) ?? self.prevTail
+        let currentTail: SIMD3<Float>
+        let prevTail: SIMD3<Float>
+        if let center {
+            currentTail = center.world(self.currentTail)
+            prevTail = center.world(self.prevTail)
+        } else {
+            currentTail = self.currentTail
+            prevTail = self.prevTail
+        }
 
         // Verlet integration: the tail carries on last frame's move, damped by the drag,
         // while the stiffness pulls it back to the rest pose.
@@ -361,14 +379,19 @@ package struct SpringBoneJoint {
                                       head: head,
                                       restDirection: restDirection))
 
-        for collider in colliders {
+        for collider in colliders where !collider.isClear(of: nextTail, hitRadius: setting.hitRadius) {
             let (distance, direction) = collider.separation(of: nextTail, hitRadius: setting.hitRadius)
             guard distance <= 0 else { continue }
             nextTail = limited(onBone(nextTail - direction * distance, head: head, restDirection: restDirection))
         }
 
-        self.prevTail = center?.centered(currentTail) ?? currentTail
-        self.currentTail = center?.centered(nextTail) ?? nextTail
+        if let center {
+            self.prevTail = center.centered(currentTail)
+            self.currentTail = center.centered(nextTail)
+        } else {
+            self.prevTail = currentTail
+            self.currentTail = nextTail
+        }
 
         // `onBone` puts the tail exactly `boneLength` away, so dividing by it normalizes
         // without the square root `simd_quatf(from:to:)` needs.
