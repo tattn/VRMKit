@@ -3,12 +3,32 @@ import CoreGraphics
 import RealityKit
 import VRMKit
 
-/// One glTF image read through a scalar factor baked into its pixels.
+/// A glTF factor baked into an image's pixels, for a RealityKit parameter that carries
+/// no such factor beside its texture.
+@available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
+enum GLTFImageBake: Hashable, Sendable {
+    /// `normalTexture.scale`
+    case normalScale(Float)
+    /// `occlusionTexture.strength`
+    case occlusionStrength(Float)
+    /// The hue of `emissiveFactor`, its brightest channel scaled to 1
+    case emissiveTint(SIMD3<Float>)
+
+    var semantic: TextureResource.Semantic {
+        switch self {
+        case .normalScale: .normal
+        // Occlusion is linear data: `.color` would apply an sRGB conversion.
+        case .occlusionStrength: .raw
+        case .emissiveTint: .color
+        }
+    }
+}
+
+/// One glTF image read through a factor baked into its pixels.
 @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
 struct GLTFBakedImageKey: Hashable {
     let imageIndex: Int
-    let factor: Float
-    let semantic: TextureResource.Semantic
+    let bake: GLTFImageBake
 }
 
 /// What the prepare passes decoded off the actor the entity graph is built on, for the

@@ -285,6 +285,10 @@ extension Material {
             case .color:
                 return outputColorSpace.components(of: material.baseColor.tint)
             case .emissionColor:
+                // A textured emission keeps its factor's hue in the texture and its brightness in the intensity.
+                guard material.emissiveColor.texture == nil else {
+                    return SIMD4<Float>(SIMD3(repeating: material.emissiveIntensity), 1)
+                }
                 return outputColorSpace.components(of: material.emissiveColor.color)
             // MToon-only colors have no meaning on the PBR fallback material.
             case .shadeColor, .matcapColor, .rimColor, .outlineColor:
@@ -303,8 +307,10 @@ extension Material {
         return material
     }
 
+    /// - Parameter color: In `outputColorSpace`, as `currentColor(for:in:)` reads it.
     func settingColor(_ color: VRMColor,
-                      for type: VRM1.Expressions.Expression.MaterialColorBind.MaterialColorType) -> Material {
+                      for type: VRM1.Expressions.Expression.MaterialColorBind.MaterialColorType,
+                      in outputColorSpace: GLTFOutputColorSpace) -> Material {
         switch self {
         case var material as UnlitMaterial:
             switch type {
@@ -319,7 +325,14 @@ extension Material {
             case .color:
                 material.baseColor.tint = color
             case .emissionColor:
-                material.emissiveColor.color = color
+                // The texture already carries the hue the material loaded with, so only
+                // the brightness of a new color reaches a textured emission.
+                if material.emissiveColor.texture == nil {
+                    material.emissiveColor.color = color
+                } else {
+                    let components = outputColorSpace.components(of: color)
+                    material.emissiveIntensity = max(components.x, components.y, components.z)
+                }
             case .shadeColor, .matcapColor, .rimColor, .outlineColor:
                 break
             }

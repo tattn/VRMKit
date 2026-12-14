@@ -1,5 +1,6 @@
 #if canImport(RealityKit)
 import Foundation
+import ImageIO
 import Metal
 import RealityKit
 import Testing
@@ -649,9 +650,9 @@ struct MToonRenderingTests {
 
         var pbr = PhysicallyBasedMaterial()
         pbr.baseColor.tint = baseColor
-        let shadeUpdatedPBR = try #require(pbr.settingColor(boundColor, for: .shadeColor) as? PhysicallyBasedMaterial)
-        let outlineUpdatedPBR = try #require(pbr.settingColor(boundColor, for: .outlineColor) as? PhysicallyBasedMaterial)
-        let colorUpdatedPBR = try #require(pbr.settingColor(boundColor, for: .color) as? PhysicallyBasedMaterial)
+        let shadeUpdatedPBR = try #require(pbr.settingColor(boundColor, for: .shadeColor, in: .displayP3) as? PhysicallyBasedMaterial)
+        let outlineUpdatedPBR = try #require(pbr.settingColor(boundColor, for: .outlineColor, in: .displayP3) as? PhysicallyBasedMaterial)
+        let colorUpdatedPBR = try #require(pbr.settingColor(boundColor, for: .color, in: .displayP3) as? PhysicallyBasedMaterial)
 
         #expect(shadeUpdatedPBR.baseColor.tint.isApproximatelyEqual(to: baseColor))
         #expect(outlineUpdatedPBR.baseColor.tint.isApproximatelyEqual(to: baseColor))
@@ -665,17 +666,27 @@ struct MToonRenderingTests {
         var emissivePBR = pbr
         emissivePBR.emissiveColor = .init(color: emissive)
         for type in [VRM1.Expressions.Expression.MaterialColorBind.MaterialColorType.matcapColor, .rimColor] {
-            let updated = try #require(emissivePBR.settingColor(boundColor, for: type) as? PhysicallyBasedMaterial)
+            let updated = try #require(emissivePBR.settingColor(boundColor, for: type, in: .displayP3) as? PhysicallyBasedMaterial)
             #expect(updated.emissiveColor.color.isApproximatelyEqual(to: emissive))
             #expect(emissivePBR.currentColor(for: type, in: .displayP3).isApproximatelyEqual(to: SIMD4<Float>(1, 1, 1, 1)))
         }
-        let emissionUpdatedPBR = try #require(emissivePBR.settingColor(boundColor, for: .emissionColor) as? PhysicallyBasedMaterial)
+        let emissionUpdatedPBR = try #require(emissivePBR.settingColor(boundColor, for: .emissionColor, in: .displayP3) as? PhysicallyBasedMaterial)
         #expect(emissionUpdatedPBR.emissiveColor.color.isApproximatelyEqual(to: boundColor))
+
+        // A textured emission's hue lives in its texture, so a bound color reaches it as a brightness.
+        let png = try OffscreenRenderer.makeTexturePNG(size: 1) { _, _ in SIMD3(255, 255, 255) }
+        let image = try #require(CGImageSourceCreateWithData(png as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        var texturedPBR = pbr
+        texturedPBR.emissiveColor = .init(texture: .init(try TextureResource(image: image, options: .init(semantic: .color))))
+        texturedPBR.emissiveIntensity = 0.5
+        #expect(texturedPBR.currentColor(for: .emissionColor, in: .displayP3).isApproximatelyEqual(to: SIMD4<Float>(0.5, 0.5, 0.5, 1)))
+        let texturedUpdatedPBR = try #require(texturedPBR.settingColor(boundColor, for: .emissionColor, in: .displayP3) as? PhysicallyBasedMaterial)
+        #expect(abs(texturedUpdatedPBR.emissiveIntensity - 0.8) < 1e-5)
 
         var unlit = UnlitMaterial()
         unlit.color.tint = baseColor
-        let shadeUpdatedUnlit = try #require(unlit.settingColor(boundColor, for: .shadeColor) as? UnlitMaterial)
-        let colorUpdatedUnlit = try #require(unlit.settingColor(boundColor, for: .color) as? UnlitMaterial)
+        let shadeUpdatedUnlit = try #require(unlit.settingColor(boundColor, for: .shadeColor, in: .displayP3) as? UnlitMaterial)
+        let colorUpdatedUnlit = try #require(unlit.settingColor(boundColor, for: .color, in: .displayP3) as? UnlitMaterial)
 
         #expect(shadeUpdatedUnlit.color.tint.isApproximatelyEqual(to: baseColor))
         #expect(colorUpdatedUnlit.color.tint.isApproximatelyEqual(to: boundColor))

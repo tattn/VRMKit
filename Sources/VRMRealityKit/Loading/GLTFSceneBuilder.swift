@@ -512,13 +512,7 @@ final class GLTFSceneBuilder {
     private func makeStandardMaterial(for context: GLTFMaterialShaderContext) throws -> Material {
         let index = context.materialIndex
         let gltfMaterial = context.material
-        let materialProperty = context.vrm0MaterialProperty
-        let shaderName = materialProperty?.shader.lowercased()
-        // Unreadable MToon is still MToon, so it takes the same Unlit approximation.
-        let isMToon = try mtoonResolution(withMaterialIndex: index).isMToon
-        let isUnlit = shaderName?.contains("unlit") == true || gltfMaterial.extensions?.materialsUnlit != nil
-        // MToon and Unlit variants are not PBR, so both render through UnlitMaterial.
-        let useUnlit = isMToon || isUnlit
+        let useUnlit = try drawsUnlit(withMaterialIndex: index)
         let resolvedAlphaMode = context.resolvedAlphaMode
         let tint = gltfMaterial.pbrMetallicRoughness
             .map { resources.outputColorSpace.color($0.baseColorFactor) } ?? .white
@@ -574,16 +568,7 @@ final class GLTFSceneBuilder {
             material.ambientOcclusion.texture = try occlusionTextureParameter(occlusionTexture)
         }
 
-        let emissiveFactor = gltfMaterial.emissiveFactor
-        let emissiveTint = resources.outputColorSpace.color(SIMD4<Float>(emissiveFactor, 1))
-        let hasEmissiveTint = emissiveFactor != .zero
-        if let emissiveTexture = gltfMaterial.emissiveTexture {
-            let textureParam = try materialTexture(withTextureIndex: emissiveTexture.index, semantic: .color)
-            material.emissiveColor = .init(color: emissiveTint,
-                                           texture: textureParam)
-        } else if hasEmissiveTint {
-            material.emissiveColor = .init(color: emissiveTint)
-        }
+        try applyEmission(of: gltfMaterial, to: &material)
 
         applyAlphaMode(resolvedAlphaMode, alphaCutoff: gltfMaterial.alphaCutoff, to: &material)
         if gltfMaterial.doubleSided {
@@ -592,6 +577,33 @@ final class GLTFSceneBuilder {
         material.textureCoordinateTransform = standardTextureTransform(withMaterialIndex: index, of: gltfMaterial)
 
         return material
+    }
+
+    /// glTF emits `emissiveFactor` times `emissiveTexture`. RealityKit shows the brighter
+    /// of the emissive color and texture instead of their product, so with a texture the
+    /// factor's brightest channel goes into `emissiveIntensity`, which scales the texture,
+    /// and its hue is baked into the texture.
+    private func applyEmission(of gltfMaterial: GLTF.Material, to material: inout PhysicallyBasedMaterial) throws {
+        let factor = gltfMaterial.emissiveFactor
+        guard let texture = gltfMaterial.emissiveTexture else {
+            if factor != .zero {
+                material.emissiveColor = .init(color: resources.outputColorSpace.color(SIMD4<Float>(factor, 1)))
+            }
+            return
+        }
+        let (intensity, tint) = Self.emissiveIntensityAndTint(of: factor)
+        let parameter = tint == .one
+            ? try materialTexture(withTextureIndex: texture.index, semantic: .color)
+            : try bakedTexture(withTextureIndex: texture.index, bake: .emissiveTint(tint))
+        material.emissiveColor = .init(texture: parameter)
+        material.emissiveIntensity = intensity
+    }
+
+    /// `factor` split into its brightest channel and the hue left when that channel is 1.
+    /// A black factor keeps the texture as it is, at no intensity.
+    nonisolated static func emissiveIntensityAndTint(of factor: SIMD3<Float>) -> (intensity: Float, tint: SIMD3<Float>) {
+        let intensity = factor.max()
+        return intensity > 0 ? (intensity, factor / intensity) : (0, .one)
     }
 
     /// The `KHR_texture_transform` a material renders with. RealityKit gives a material
@@ -646,6 +658,16 @@ final class GLTFSceneBuilder {
         try mtoonResolution(withMaterialIndex: index).descriptor
     }
 
+    /// Whether the built-in path draws the material at `index` with `UnlitMaterial`: MToon
+    /// and the Unlit variants are not PBR. Unreadable MToon is still MToon, so it takes the
+    /// same Unlit approximation.
+    private func drawsUnlit(withMaterialIndex index: Int) throws -> Bool {
+        let (gltfMaterial, materialProperty) = try materialSource(withMaterialIndex: index)
+        let isUnlit = materialProperty?.shader.lowercased().contains("unlit") == true
+            || gltfMaterial.extensions?.materialsUnlit != nil
+        return try mtoonResolution(withMaterialIndex: index).isMToon || isUnlit
+    }
+
     /// The glTF material and, for VRM 0.x, the Unity material property describing it.
     /// Both are array lookups, so neither is cached.
     private func materialSource(withMaterialIndex index: Int) throws -> (GLTF.Material, VRM0.MaterialProperty?) {
@@ -692,16 +714,14 @@ final class GLTFSceneBuilder {
     /// bakes the materials sampling it ask for.
     private struct TextureWork: Sendable {
         let imageIndex: Int
-        var normalScales: Set<Float> = []
-        var occlusionStrengths: Set<Float> = []
+        var bakes: Set<GLTFImageBake> = []
         var splitsMetallicRoughness = false
     }
 
     private struct PreparedTexture: @unchecked Sendable {
         let imageIndex: Int
         let image: CGImage
-        let normalBakes: [(scale: Float, image: CGImage)]
-        let occlusionBakes: [(strength: Float, image: CGImage)]
+        let bakes: [(bake: GLTFImageBake, image: CGImage)]
         let metallicRoughness: (metal: CGImage, rough: CGImage)?
     }
 
@@ -726,11 +746,16 @@ final class GLTFSceneBuilder {
             }
             if let normal = material.normalTexture, normal.scale != 1,
                let image = item(forTextureIndex: normal.index) {
-                work[image]?.normalScales.insert(normal.scale)
+                work[image]?.bakes.insert(.normalScale(normal.scale))
             }
             if let occlusion = material.occlusionTexture, occlusion.strength != 1,
                let image = item(forTextureIndex: occlusion.index) {
-                work[image]?.occlusionStrengths.insert(occlusion.strength)
+                work[image]?.bakes.insert(.occlusionStrength(occlusion.strength))
+            }
+            if let emissive = material.emissiveTexture, (try? drawsUnlit(withMaterialIndex: materialIndex)) == false,
+               case let tint = Self.emissiveIntensityAndTint(of: material.emissiveFactor).tint, tint != .one,
+               let image = item(forTextureIndex: emissive.index) {
+                work[image]?.bakes.insert(.emissiveTint(tint))
             }
             if let metallic = material.pbrMetallicRoughness?.metallicRoughnessTexture,
                let image = item(forTextureIndex: metallic.index) {
@@ -752,12 +777,7 @@ final class GLTFSceneBuilder {
                     return PreparedTexture(
                         imageIndex: item.imageIndex,
                         image: image,
-                        normalBakes: try item.normalScales.map {
-                            ($0, try Self.scaledNormalImage(image, scale: $0))
-                        },
-                        occlusionBakes: try item.occlusionStrengths.map {
-                            ($0, try Self.weakenedOcclusionImage(image, strength: $0))
-                        },
+                        bakes: try item.bakes.map { ($0, try Self.bakedImage(image, $0)) },
                         metallicRoughness: item.splitsMetallicRoughness
                             ? try metallicRoughnessImages(from: image)
                             : nil
@@ -773,15 +793,8 @@ final class GLTFSceneBuilder {
         }
         for result in decoded {
             prepared.images[result.imageIndex] = result.image
-            for bake in result.normalBakes {
-                prepared.bakedImages[GLTFBakedImageKey(imageIndex: result.imageIndex,
-                                                       factor: bake.scale,
-                                                       semantic: .normal)] = bake.image
-            }
-            for bake in result.occlusionBakes {
-                prepared.bakedImages[GLTFBakedImageKey(imageIndex: result.imageIndex,
-                                                       factor: bake.strength,
-                                                       semantic: .raw)] = bake.image
+            for (bake, image) in result.bakes {
+                prepared.bakedImages[GLTFBakedImageKey(imageIndex: result.imageIndex, bake: bake)] = image
             }
             if let split = result.metallicRoughness {
                 prepared.metallicRoughnessImages[result.imageIndex] = split
@@ -807,8 +820,11 @@ final class GLTFSceneBuilder {
                 continue
             }
             if let base = material.pbrMetallicRoughness?.baseColorTexture { request(base.index, .color) }
-            if let emissive = material.emissiveTexture { request(emissive.index, .color) }
-            // Scaled normals and weakened occlusion are baked into their own images first.
+            // Scaled normals, weakened occlusion and tinted emission are baked into their own images first.
+            if let emissive = material.emissiveTexture,
+               Self.emissiveIntensityAndTint(of: material.emissiveFactor).tint == .one {
+                request(emissive.index, .color)
+            }
             if let normal = material.normalTexture, normal.scale == 1 { request(normal.index, .normal) }
             if let occlusion = material.occlusionTexture, occlusion.strength == 1 { request(occlusion.index, .raw) }
         }
@@ -959,44 +975,38 @@ final class GLTFSceneBuilder {
         guard info.scale != 1 else {
             return try materialTexture(withTextureIndex: info.index, semantic: .normal)
         }
-        return try bakedTexture(withTextureIndex: info.index,
-                                factor: info.scale,
-                                semantic: .normal,
-                                bake: Self.scaledNormalImage)
+        return try bakedTexture(withTextureIndex: info.index, bake: .normalScale(info.scale))
     }
 
     /// The occlusion map a material samples, with `occlusionTexture.strength` applied.
-    /// Occlusion is linear data, so `.raw`: `.color` would apply an sRGB conversion.
     private func occlusionTextureParameter(_ info: GLTF.Material.OcclusionTextureInfo) throws -> MaterialParameters.Texture {
         guard info.strength != 1 else {
             return try materialTexture(withTextureIndex: info.index, semantic: .raw)
         }
-        return try bakedTexture(withTextureIndex: info.index,
-                                factor: info.strength,
-                                semantic: .raw,
-                                bake: Self.weakenedOcclusionImage)
+        return try bakedTexture(withTextureIndex: info.index, bake: .occlusionStrength(info.strength))
     }
 
-    /// A texture with one of glTF's scalar factors baked into its pixels: RealityKit's
-    /// normal and ambient-occlusion parameters carry no scalar beside the texture.
-    private func bakedTexture(withTextureIndex index: Int,
-                              factor: Float,
-                              semantic: TextureResource.Semantic,
-                              bake: (CGImage, Float) throws -> CGImage) throws -> MaterialParameters.Texture {
-        let key = GLTFBakedImageKey(imageIndex: try gltf.imageIndex(ofTextureAt: index),
-                                    factor: factor,
-                                    semantic: semantic)
+    /// A texture with one of glTF's factors baked into its pixels.
+    private func bakedTexture(withTextureIndex index: Int, bake: GLTFImageBake) throws -> MaterialParameters.Texture {
+        let key = GLTFBakedImageKey(imageIndex: try gltf.imageIndex(ofTextureAt: index), bake: bake)
         let resource: TextureResource
         if let cached = resources.bakedTextureCache[key] {
             resource = cached
         } else {
             // Baked by the prepare pass off-actor, or now for a texture it missed.
-            let baked = try prepared.bakedImages[key]
-                ?? bake(try image(withImageIndex: key.imageIndex), factor)
-            resource = try makeTextureResource(baked, semantic: semantic)
+            let baked = try prepared.bakedImages[key] ?? Self.bakedImage(try image(withImageIndex: key.imageIndex), bake)
+            resource = try makeTextureResource(baked, semantic: bake.semantic)
             resources.bakedTextureCache[key] = resource
         }
         return MaterialParameters.Texture(resource, sampler: try sampler(withTextureIndex: index))
+    }
+
+    nonisolated static func bakedImage(_ image: CGImage, _ bake: GLTFImageBake) throws -> CGImage {
+        switch bake {
+        case .normalScale(let scale): try scaledNormalImage(image, scale: scale)
+        case .occlusionStrength(let strength): try weakenedOcclusionImage(image, strength: strength)
+        case .emissiveTint(let tint): try tintedColorImage(image, tint: tint)
+        }
     }
 
     /// glTF scales a sampled normal's x and y by `normalTexture.scale` and renormalizes
@@ -1033,6 +1043,25 @@ final class GLTFSceneBuilder {
                 pixels[offset] = value
                 pixels[offset + 1] = value
                 pixels[offset + 2] = value
+            }
+        }
+    }
+
+    /// glTF multiplies a sampled color by its factor in linear space, so each sRGB channel is
+    /// decoded, scaled and encoded again.
+    nonisolated static func tintedColorImage(_ image: CGImage, tint: SIMD3<Float>) throws -> CGImage {
+        let tints = [tint.x, tint.y, tint.z]
+        let tables = tints.map { tint in
+            (0...255).map { value in
+                UInt8(clamping: Int((SRGB.fromLinear(SRGB.toLinear(Float(value) / 255) * tint) * 255).rounded()))
+            }
+        }
+        return try rewritingPixels(of: image) { pixels, pixelCount in
+            for pixel in 0..<pixelCount {
+                let offset = pixel * 4
+                for channel in 0..<3 {
+                    pixels[offset + channel] = tables[channel][Int(pixels[offset + channel])]
+                }
             }
         }
     }

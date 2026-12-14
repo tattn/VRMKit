@@ -635,7 +635,7 @@ public class GLTFEntity: Entity {
         let vrmColor = outputColorSpace.color(color)
         applyMaterialValue(ofMaterial: materialIndex,
                            toState: { $0.setColor(color, for: type) },
-                           toMaterial: { $0.settingColor(vrmColor, for: type) })
+                           toMaterial: { $0.settingColor(vrmColor, for: type, in: outputColorSpace) })
     }
 
     /// Writes through the runtime state when `toState` claims the value, else onto the
