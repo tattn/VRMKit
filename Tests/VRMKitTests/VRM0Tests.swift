@@ -109,6 +109,34 @@ struct VRM0Tests {
         #expect(group.binds.count == vrm.blendShapeMaster.blendShapeGroups[1].binds.count)
     }
 
+    /// UniVRM leaves out the node of a bone it could not find, as UniVRM-0.93.0 wrote,
+    /// or writes -1, and skips that bone rather than refusing the model.
+    @Test
+    func testHumanoidSkipsABoneWithoutANode() throws {
+        let humanoid = try JSONValue(parsing: Data("""
+            {"humanBones": [{"bone": "hips", "node": 1, "useDefaultValues": true},
+                            {"bone": "leftEye", "useDefaultValues": true},
+                            {"bone": "rightEye", "node": -1, "useDefaultValues": true},
+                            {"bone": "head", "node": 3, "useDefaultValues": false}]}
+            """.utf8)).decode(VRM0.Humanoid.self)
+
+        #expect(humanoid.humanBones.map(\.bone) == ["hips", "head"])
+        #expect(humanoid.boneNodes == [.hips: 1, .head: 3])
+        #expect(humanoid.humanBones.map(\.useDefaultValues) == [true, false])
+    }
+
+    /// Some exporters key the bones by name, the way VRM 1.0 writes them, and those
+    /// read as the bones the array would have listed.
+    @Test
+    func testHumanoidReadsBonesKeyedByName() throws {
+        let humanoid = try JSONValue(parsing: Data("""
+            {"humanBones": {"hips": {"node": 1}, "leftThumbProximal": {"node": 5}, "neck": {}}}
+            """.utf8)).decode(VRM0.Humanoid.self)
+
+        #expect(humanoid.boneNodes == [.hips: 1, .leftThumbMetacarpal: 5])
+        #expect(humanoid.humanBones.map(\.useDefaultValues) == [true, true])
+    }
+
     /// A thumbnail texture that is no index is left out, and the rest of the meta still loads.
     @Test
     func testMetaLeavesOutATextureThatIsNoIndex() throws {

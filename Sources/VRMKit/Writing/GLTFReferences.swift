@@ -224,7 +224,14 @@ enum GLTFReferences {
             property.withObject("textureProperties") { $0.mapIndexValues(to: .textures, map) }
             return property
         }
-        vrm.withObject("humanoid") { $0.mapObjects("humanBones") { $0.mapping("node", to: .nodes, map) } }
+        vrm.withObject("humanoid") { humanoid in
+            // Some exporters key the bones by name, the way VRM 1.0 writes them.
+            if humanoid["humanBones"]?.objectValue != nil {
+                humanoid.withObject("humanBones") { mapNamedBones(&$0, map) }
+            } else {
+                humanoid.mapObjects("humanBones") { $0.mapping("node", to: .nodes, map) }
+            }
+        }
         vrm.withObject("blendShapeMaster") {
             $0.mapObjects("blendShapeGroups") { group in
                 var group = group
@@ -252,11 +259,7 @@ enum GLTFReferences {
         var vrm = vrm
         vrm.withObject("meta") { $0.mapIndex("thumbnailImage", to: .images, map) }
         vrm.withObject("humanoid") {
-            $0.withObject("humanBones") { bones in
-                for key in Array(bones.keys) {
-                    bones.withObject(key) { $0.mapIndex("node", to: .nodes, map) }
-                }
-            }
+            $0.withObject("humanBones") { mapNamedBones(&$0, map) }
         }
         vrm.withObject("firstPerson") {
             $0.compactMapObjects("meshAnnotations") {
@@ -273,6 +276,12 @@ enum GLTFReferences {
             }
         }
         return vrm
+    }
+
+    private static func mapNamedBones(_ bones: inout JSONObject, _ map: GLTFIndexMap) {
+        for key in Array(bones.keys) {
+            bones.withObject(key) { $0.mapIndex("node", to: .nodes, map) }
+        }
     }
 
     private static func vrm1Expression(_ expression: JSONObject, _ map: GLTFIndexMap) -> JSONObject {
@@ -301,11 +310,7 @@ enum GLTFReferences {
     private static func vrmAnimation(_ animation: JSONObject, _ map: GLTFIndexMap) -> JSONObject {
         var animation = animation
         animation.withObject("humanoid") {
-            $0.withObject("humanBones") { bones in
-                for key in Array(bones.keys) {
-                    bones.withObject(key) { $0.mapIndex("node", to: .nodes, map) }
-                }
-            }
+            $0.withObject("humanBones") { mapNamedBones(&$0, map) }
         }
         animation.withObject("expressions") { expressions in
             for group in ["preset", "custom"] {

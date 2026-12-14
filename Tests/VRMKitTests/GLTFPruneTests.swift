@@ -218,6 +218,34 @@ struct GLTFPruneTests {
         #expect(try document.typed().meshes.count == 1)
     }
 
+    /// A VRM 0.x rig keyed by bone name, as some exporters write it, follows its nodes
+    /// to where they move rather than losing its bones.
+    @Test
+    func testPruneFollowsAVRM0RigKeyedByBoneName() throws {
+        let json = """
+        {
+            "asset": {"version": "2.0"},
+            "extensionsUsed": ["VRM"],
+            "buffers": [{"uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "byteLength": 36}],
+            "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+            "meshes": [{"name": "body", "primitives": [{"attributes": {"POSITION": 0}}]}],
+            "nodes": [{"name": "orphan"}, {"name": "root", "mesh": 0, "children": [2]}, {"name": "hips"}],
+            "scenes": [{"nodes": [1]}],
+            "scene": 0,
+            "extensions": {"VRM": {"humanoid": {"humanBones": {"hips": {"node": 2}}}}}
+        }
+        """
+        var document = try GLTFEditableDocument(data: Data(json.utf8))
+
+        try document.prune()
+
+        let saved = try GLTFDocument(data: try document.serialize())
+        #expect(saved.gltf.nodes.map(\.name) == ["root", "hips"])
+        let hips = try #require(VRM0(document: saved).humanoid.boneNodes[.hips])
+        #expect(saved.gltf.nodes[hips].name == "hips")
+    }
+
     /// A `VRMC_vrm_animation` need not draw anything, so naming no scene is not what
     /// makes one unreadable.
     @Test

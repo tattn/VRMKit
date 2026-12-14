@@ -40,7 +40,7 @@ public struct VRM1: Sendable {
             throw VRMError._notSupported("VRMC_vrm specVersion \(specVersion)")
         }
 
-        meta = try vrm.decodeJSON(Meta.self, forKey: "meta")
+        meta = try JSONValue.object(vrm["meta"]?.dictionaryValue ?? [:]).decode(Meta.self)
         humanoid = try vrm.decodeJSON(Humanoid.self, forKey: "humanoid")
         firstPerson = try vrm.decodeJSONIfPresent(FirstPerson.self, forKey: "firstPerson")
         lookAt = try vrm.decodeJSONIfPresent(LookAt.self, forKey: "lookAt")
@@ -54,8 +54,11 @@ public struct VRM1: Sendable {
 }
 
 public extension VRM1 {
+    /// What the model's author states about it. A tool writing a value the spec does not
+    /// define, or leaving out one it requires, does not stop the model loading, as with
+    /// UniVRM, so such a value reads as one the model does not state.
     struct Meta: Decodable, Sendable {
-        public let name: String
+        public let name: String?
         public let version: String?
         public let authors: [String]
         public let copyrightInformation: String?
@@ -63,7 +66,7 @@ public extension VRM1 {
         public let references: [String]?
         public let thirdPartyLicenses: String?
         public let thumbnailImage: Int?
-        public let licenseUrl: String
+        public let licenseUrl: String?
         public let avatarPermission: AvatarPermissionType?
         public let allowExcessivelyViolentUsage: Bool?
         public let allowExcessivelySexualUsage: Bool?
@@ -76,6 +79,39 @@ public extension VRM1 {
         public let otherLicenseUrl: String?
         public let extensions: JSONValue?
         public let extras: JSONValue?
+
+        private enum CodingKeys: String, CodingKey {
+            case name, version, authors, copyrightInformation, contactInformation, references
+            case thirdPartyLicenses, thumbnailImage, licenseUrl, avatarPermission
+            case allowExcessivelyViolentUsage, allowExcessivelySexualUsage, commercialUsage
+            case allowPoliticalOrReligiousUsage, allowAntisocialOrHateUsage, creditNotation
+            case allowRedistribution, modification, otherLicenseUrl, extensions, extras
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            name = container.valueIfReadable(String.self, forKey: .name)
+            version = container.valueIfReadable(String.self, forKey: .version)
+            authors = container.valueIfReadable([String].self, forKey: .authors) ?? []
+            copyrightInformation = container.valueIfReadable(String.self, forKey: .copyrightInformation)
+            contactInformation = container.valueIfReadable(String.self, forKey: .contactInformation)
+            references = container.valueIfReadable([String].self, forKey: .references)
+            thirdPartyLicenses = container.valueIfReadable(String.self, forKey: .thirdPartyLicenses)
+            thumbnailImage = container.valueIfReadable(Int.self, forKey: .thumbnailImage)
+            licenseUrl = container.valueIfReadable(String.self, forKey: .licenseUrl)
+            avatarPermission = container.valueIfReadable(AvatarPermissionType.self, forKey: .avatarPermission)
+            allowExcessivelyViolentUsage = container.valueIfReadable(Bool.self, forKey: .allowExcessivelyViolentUsage)
+            allowExcessivelySexualUsage = container.valueIfReadable(Bool.self, forKey: .allowExcessivelySexualUsage)
+            commercialUsage = container.valueIfReadable(CommercialUsageType.self, forKey: .commercialUsage)
+            allowPoliticalOrReligiousUsage = container.valueIfReadable(Bool.self, forKey: .allowPoliticalOrReligiousUsage)
+            allowAntisocialOrHateUsage = container.valueIfReadable(Bool.self, forKey: .allowAntisocialOrHateUsage)
+            creditNotation = container.valueIfReadable(CreditNotationType.self, forKey: .creditNotation)
+            allowRedistribution = container.valueIfReadable(Bool.self, forKey: .allowRedistribution)
+            modification = container.valueIfReadable(ModificationType.self, forKey: .modification)
+            otherLicenseUrl = container.valueIfReadable(String.self, forKey: .otherLicenseUrl)
+            extensions = try container.decodeIfPresent(JSONValue.self, forKey: .extensions)
+            extras = try container.decodeIfPresent(JSONValue.self, forKey: .extras)
+        }
 
         public enum AvatarPermissionType: String, Decodable, Sendable {
             case onlyAuthor
@@ -476,5 +512,12 @@ extension VRM1 {
                 }
             }
         }
+    }
+}
+
+private extension KeyedDecodingContainer {
+    /// The value at `key`, or nil where it is absent or not a `T`.
+    func valueIfReadable<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
+        try? decodeIfPresent(type, forKey: key)
     }
 }

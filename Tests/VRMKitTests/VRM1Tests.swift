@@ -99,6 +99,41 @@ struct VRM1Tests {
         #expect(vrm.meta.otherLicenseUrl == nil)
     }
     
+    /// Tools write a meta that leaves out the license URL, states a modification the
+    /// spec does not define, or lists the third-party licenses, which reads as the model
+    /// not stating them, as with UniVRM, while the rest still loads.
+    @Test
+    func testMetaReadsAValueItCannotReadAsUnstated() throws {
+        let meta = try JSONValue(parsing: Data("""
+            {"name": "avatar", "authors": ["someone"], "avatarPermission": "everyone",
+             "commercialUsage": "personalNonProfit", "modification": "プロジェクトの許可が必要",
+             "thirdPartyLicenses": ["CC0"], "thumbnailImage": "thumbnail"}
+            """.utf8)).decode(VRM1.Meta.self)
+
+        #expect(meta.name == "avatar")
+        #expect(meta.authors == ["someone"])
+        #expect(meta.licenseUrl == nil)
+        #expect(meta.modification == nil)
+        #expect(meta.thirdPartyLicenses == nil)
+        #expect(meta.thumbnailImage == nil)
+        #expect(meta.avatarPermission == .everyone)
+        #expect(meta.commercialUsage == .personalNonProfit)
+    }
+
+    /// A model stating no meta at all still loads, its meta stating nothing.
+    @Test
+    func testAModelWithoutAMetaLoads() throws {
+        let data = try VRMSampleAsset.seedSan.rewritingJSON { json in
+            json.withObject("extensions") { extensions in
+                extensions.withObject(GLTFExtension.vrm1.rawValue) { $0.removeValue(forKey: "meta") }
+            }
+        }
+        let meta = try VRM1(data: data).meta
+        #expect(meta.name == nil)
+        #expect(meta.authors.isEmpty)
+        #expect(meta.licenseUrl == nil)
+    }
+
     @Test
     func testFirstPerson() {
         #expect(vrm.firstPerson?.meshAnnotations.count == 5)

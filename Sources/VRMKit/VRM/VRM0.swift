@@ -168,24 +168,36 @@ public extension VRM0 {
             lowerLegTwist = try container.decodeIfPresent(Double.self, forKey: .lowerLegTwist) ?? 0.5
             upperArmTwist = try container.decodeIfPresent(Double.self, forKey: .upperArmTwist) ?? 0.5
             upperLegTwist = try container.decodeIfPresent(Double.self, forKey: .upperLegTwist) ?? 0.5
-            humanBones = try container.decodeIfPresent([HumanBone].self, forKey: .humanBones) ?? []
+            // Some exporters key the bones by name, the way VRM 1.0 writes them.
+            let bones = try container.decodeIfPresent(JSONValue.self, forKey: .humanBones)
+            let partialBones: [PartialHumanBone]
+            if let named = bones?.objectValue {
+                partialBones = try named.sorted { $0.key < $1.key }.map { name, bone in
+                    var bone = bone.dictionaryValue
+                    bone["bone"] = .string(name)
+                    return try JSONValue.object(bone).decode(PartialHumanBone.self)
+                }
+            } else {
+                partialBones = try container.decodeIfPresent([PartialHumanBone].self, forKey: .humanBones) ?? []
+            }
+            // UniVRM leaves out the node of a bone it could not find, or writes -1, and skips that bone.
+            humanBones = partialBones.compactMap { bone in
+                bone.node.flatMap { $0 >= 0 ? $0 : nil }.map {
+                    HumanBone(bone: bone.bone, node: $0, useDefaultValues: bone.useDefaultValues ?? true)
+                }
+            }
         }
 
-        public struct HumanBone: Decodable, Sendable {
+        public struct HumanBone: Sendable {
             public let bone: String
             public let node: Int
             public let useDefaultValues: Bool
+        }
 
-            private enum CodingKeys: String, CodingKey {
-                case bone, node, useDefaultValues
-            }
-
-            public init(from decoder: Decoder) throws {
-                let container = try decoder.container(keyedBy: CodingKeys.self)
-                bone = try container.decode(String.self, forKey: .bone)
-                node = try container.decode(Int.self, forKey: .node)
-                useDefaultValues = try container.decodeIfPresent(Bool.self, forKey: .useDefaultValues) ?? true
-            }
+        private struct PartialHumanBone: Decodable {
+            let bone: String
+            let node: Int?
+            let useDefaultValues: Bool?
         }
     }
 
