@@ -733,7 +733,7 @@ final class GLTFSceneBuilder {
     func prepareTextures() async throws {
         var work: [Int: TextureWork] = [:]
         func item(forTextureIndex textureIndex: Int) -> Int? {
-            guard let source = gltf.textures[safe: textureIndex]?.source else { return nil }
+            guard let source = gltf.textures[safe: textureIndex]?.imageSource else { return nil }
             if work[source] == nil, prepared.images[source] == nil {
                 work[source] = TextureWork(imageIndex: source)
             }

@@ -114,10 +114,11 @@ package extension GLTF {
         return members.compactMapValues(\.objectValue)
     }
 
-    /// The image a texture reads. An extension may supply it in place of the core `source`,
-    /// and this package decodes none of those.
+    /// The image a texture reads (``GLTF/Texture/imageSource``). An extension other than
+    /// `EXT_texture_webp` may supply it in place of the core `source`, and this package reads
+    /// none of those.
     func imageIndex(ofTextureAt index: Int) throws -> Int {
-        try load(\.textures, at: index).source
+        try load(\.textures, at: index).imageSource
             ??? ._notSupported(
                 "texture \(index) takes its image from an extension this renderer does not implement"
             )

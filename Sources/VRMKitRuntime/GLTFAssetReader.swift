@@ -453,11 +453,14 @@ package struct GLTFAssetReader: Sendable {
     // MARK: - Required extensions
 
     /// The extensions what this reads implements: the material extensions
-    /// ``GLTFMaterialData`` reads and the VRM extensions the profile reads.
+    /// ``GLTFMaterialData`` reads, `EXT_texture_webp` whose image a texture then names (for
+    /// the caller to decode, as ImageIO and Android's `AImageDecoder` do), and the VRM
+    /// extensions the profile reads.
     package var readRequiredExtensions: Set<String> {
         Set([GLTFExtension.materialsUnlit.rawValue,
              GLTFExtension.materialsMToon.rawValue,
-             GLTFExtension.textureTransform.rawValue])
+             GLTFExtension.textureTransform.rawValue,
+             GLTFExtension.textureWebP.rawValue])
             .union(profile?.supportedRequiredExtensions ?? [])
     }
 

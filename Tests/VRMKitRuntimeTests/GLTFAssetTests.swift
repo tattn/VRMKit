@@ -137,6 +137,19 @@ struct GLTFAssetTests {
         #expect(try read.sampler(ofTexture: 0) != nil)
     }
 
+    /// A texture reads the WebP image `EXT_texture_webp` names over its core `source`, and a
+    /// document requiring the extension reads.
+    @Test(arguments: [true, false])
+    func testATextureReadsTheWebPImageItsExtensionNames(keepsFallback: Bool) async throws {
+        var webp = 0
+        let data = try VRMSampleAsset.seedSan.rewritingJSON { json in
+            webp = WebPFixture.pointTextures(of: &json, keepsFallback: keepsFallback)
+        }
+        let read = try await GLTFAsset.load(vrm: try VRM(data: data))
+        #expect(try read.imageIndex(ofTexture: 0) == webp)
+        #expect(try read.images[webp].data().starts(with: Array("RIFF".utf8)))
+    }
+
     /// `KHR_texture_transform` is read once per material, off its first UV-accessed texture.
     @Test
     func testAMaterialReadsThroughItsFirstTexturesTransform() async throws {

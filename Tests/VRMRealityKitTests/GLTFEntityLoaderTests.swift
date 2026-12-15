@@ -135,6 +135,18 @@ struct GLTFEntityLoaderTests {
     }
 #endif
 
+    /// Textures whose only image is a WebP one (`EXT_texture_webp` required) load, decoded by
+    /// ImageIO.
+    @Test
+    func testTexturesRequiringWebPLoad() async throws {
+        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
+        let data = try VRMSampleAsset.seedSan.rewritingJSON { json in
+            WebPFixture.pointTextures(of: &json, keepsFallback: false)
+        }
+        _ = try await GLTFEntityLoader(withData: data).loadEntity()
+        _ = try await VRMEntityLoader(withData: data).loadEntity()
+    }
+
     /// A VRM is held to `extensionsRequired` as any other glTF is.
     @Test
     func testUnsupportedRequiredExtensionFailsTheLoad() async throws {

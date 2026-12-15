@@ -26,7 +26,7 @@ private extension VRM0 {
             guard let textureIndex = meta.texture, textureIndex >= 0 else {
                 throw VRMError.thumbnailNotFound
             }
-            guard let source = document.gltf.textures[safe: textureIndex]?.source else {
+            guard let source = document.gltf.textures[safe: textureIndex]?.imageSource else {
                 throw VRMError.thumbnailNotFound
             }
             return try document.gltf.validThumbnailImageIndex(source)
