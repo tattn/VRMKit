@@ -88,7 +88,7 @@ package struct GLTFGeometryDecoder: Sendable {
             throw VRMError._dataInconsistent("POSITION attribute is missing")
         }
         let positions = try accessors.accessor(at: positionIndex)
-        try positions.validate(.VEC3)
+        try positions.validatePositions()
         let vertexCount = positions.count
 
         // glTF requires every vertex attribute to hold as many elements as POSITION.
@@ -113,14 +113,14 @@ package struct GLTFGeometryDecoder: Sendable {
             ))
         }
 
-        let normals = try vertexAttribute(.NORMAL) { try $0.validate(.VEC3) }
+        let normals = try vertexAttribute(.NORMAL) { try $0.validateNormals() }
         // A primitive without NORMAL is flat shaded, and glTF has its TANGENTs
         // ignored along with it: they were authored for the normals it omits.
-        let rawTangents = normals == nil ? nil : try vertexAttribute(.TANGENT) { try $0.validate(.VEC4) }
+        let rawTangents = normals == nil ? nil : try vertexAttribute(.TANGENT) { try $0.validateTangents() }
         let texcoordKey = texcoordAttributeKey(forMaterialIndex: primitive.material,
                                                attributes: attributes,
                                                warnings: &geometry.warnings)
-        let texcoords = try vertexAttribute(texcoordKey) { try $0.validate(.VEC2) }
+        let texcoords = try vertexAttribute(texcoordKey) { try $0.validateTexcoords(texcoordKey) }
 
         // glTF requires every primitive of a skinned mesh to carry both skinning
         // attributes, so a missing one is a malformed asset, not an unskinned mesh.
@@ -155,7 +155,7 @@ package struct GLTFGeometryDecoder: Sendable {
                     continue
                 }
                 let deltas = try accessors.accessor(at: positionAccessor)
-                try deltas.validate(.VEC3)
+                try deltas.validatePositionDisplacements()
                 guard deltas.count == vertexCount else {
                     throw VRMError._dataInconsistent(
                         "blend shape target count \(deltas.count) does not match vertex count \(vertexCount)"

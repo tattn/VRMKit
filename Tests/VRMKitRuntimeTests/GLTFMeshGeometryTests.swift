@@ -16,7 +16,7 @@ struct GLTFMeshGeometryTests {
         geometry.indices = Array(0..<UInt32(positions.count))
         geometry.blendShapes = blendShapes
         return GLTFPreparedPrimitive(geometry: geometry, cutsHead: false, firstPersonMask: firstPersonMask,
-                                     jointInfluences: nil)
+                                     jointInfluences: nil, bounds: GLTFBounds(enclosing: positions))
     }
 
     /// A target's deltas as a document stores them: tightly packed floats.

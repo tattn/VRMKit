@@ -34,7 +34,7 @@ struct MeshDeformationTests {
         entity.entity(for: .hips)?.transform.rotation *= simd_quatf(angle: 0.5, axis: SIMD3<Float>(0, 1, 0))
         entity.invalidateSkinPose()
         entity.flushDeformation()
-        try waitForDeformation()
+        try TestSupport.waitForDeformation()
 
         let posed = vertices(of: siblings[0])
         #expect(posed != rest)
@@ -76,20 +76,11 @@ struct MeshDeformationTests {
         let queued = entity.snapshot()
         pose(1)
         gate.signaledValue = 1
-        try waitForDeformation()
+        try TestSupport.waitForDeformation()
 
         pose(0.5)
-        try waitForDeformation()
+        try TestSupport.waitForDeformation()
         #expect(try vertices(of: queued) == vertices(of: entity.snapshot()))
-    }
-
-    /// Waits for the deformation submitted so far.
-    @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
-    private func waitForDeformation() throws {
-        // The deformation queue runs its command buffers in order.
-        let commandBuffer = try #require(try GLTFDeformationContext.shared().commandQueue.makeCommandBuffer())
-        commandBuffer.commit()
-        commandBuffer.waitUntilCompleted()
     }
 }
 #endif

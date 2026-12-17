@@ -11,7 +11,11 @@ package struct GLTFRestPose: Sendable {
     /// - Throws: when the nodes describe no hierarchy a model could be built
     ///   from, which a `.vrma` never goes through a scene load to find out.
     package init(nodes: [GLTF.Node]) throws {
-        let hierarchy = try GLTFNodeHierarchy(nodes: nodes)
+        self.init(nodes: nodes, hierarchy: try GLTFNodeHierarchy(nodes: nodes))
+    }
+
+    /// - Precondition: `hierarchy` is the one `nodes` describe.
+    package init(nodes: [GLTF.Node], hierarchy: GLTFNodeHierarchy) {
         self.hierarchy = hierarchy
 
         let locals = nodes.map { GLTFNodeTransform(node: $0).matrix }

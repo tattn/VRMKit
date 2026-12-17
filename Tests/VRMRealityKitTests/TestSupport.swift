@@ -195,6 +195,16 @@ enum TestSupport {
         root.modelEntitiesInHierarchy
     }
 
+    /// Waits for the deformation submitted so far.
+    @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
+    @MainActor
+    static func waitForDeformation() throws {
+        // The deformation queue runs its command buffers in order.
+        let commandBuffer = try #require(try GLTFDeformationContext.shared().commandQueue.makeCommandBuffer())
+        commandBuffer.commit()
+        commandBuffer.waitUntilCompleted()
+    }
+
     /// The skeletal pose of everything `root` draws, as the one value that says
     /// whether the model moved at all.
     @MainActor

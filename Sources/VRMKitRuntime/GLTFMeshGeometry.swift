@@ -6,8 +6,8 @@ import Foundation
 import SIMDCompat
 import VRMKit
 
-/// The vertex data behind one model entity of a loaded glTF, in the rest pose before any
-/// skinning or morphing. Every slot shares the one vertex array and draws its own range of
+/// The vertex data behind one model entity of a loaded glTF, as the document stores it before
+/// any skinning or morphing. Every slot shares the one vertex array and draws its own range of
 /// `indices`.
 public struct GLTFMeshGeometry: Sendable {
     /// One material slot of the merged mesh, built from one glTF primitive.
@@ -18,7 +18,8 @@ public struct GLTFMeshGeometry: Sendable {
         /// ``GLTFMeshGeometry/indices``. Nil draws the slot whole; an empty range
         /// draws nothing of it.
         public let firstPersonIndexRange: Range<Int>?
-        /// The slot's vertices at rest.
+        /// The slot's vertices where the model rests them, which for a skinned mesh is where
+        /// its joints at rest carry them from ``GLTFMeshGeometry/positions``.
         public let bounds: GLTFBounds
         /// Whether the primitive the slot came from declares morph targets. The
         /// others' vertices hold zero deltas for every target.
@@ -151,7 +152,7 @@ extension GLTFMeshGeometry {
             slots.append(Slot(vertexRange: base..<base + count,
                               indexRange: indexStart..<indices.count,
                               firstPersonIndexRange: firstPersonIndexRange,
-                              bounds: Self.bounds(of: positions[base..<base + count]),
+                              bounds: primitive.bounds,
                               hasBlendShapes: !geometry.blendShapes.isEmpty))
         }
         indices.append(contentsOf: cuts)
@@ -222,16 +223,6 @@ extension GLTFMeshGeometry {
         bounds = geometry.bounds
         self.blendShapeOffsetBuffer = blendShapeOffsetBuffer
     }
-
-    private static func bounds(of positions: ArraySlice<SIMD3<Float>>) -> GLTFBounds {
-        guard var minimum = positions.first else { return GLTFBounds(min: .zero, max: .zero) }
-        var maximum = minimum
-        for position in positions {
-            minimum = simd_min(minimum, position)
-            maximum = simd_max(maximum, position)
-        }
-        return GLTFBounds(min: minimum, max: maximum)
-    }
 }
 
 /// An axis-aligned box.
@@ -242,6 +233,21 @@ public struct GLTFBounds: Equatable, Sendable {
     public init(min: SIMD3<Float>, max: SIMD3<Float>) {
         self.min = min
         self.max = max
+    }
+
+    /// The box around `points`, a point at the origin when there are none.
+    package init(enclosing points: some Sequence<SIMD3<Float>>) {
+        var iterator = points.makeIterator()
+        guard var minimum = iterator.next() else {
+            self.init(min: .zero, max: .zero)
+            return
+        }
+        var maximum = minimum
+        while let point = iterator.next() {
+            minimum = simd_min(minimum, point)
+            maximum = simd_max(maximum, point)
+        }
+        self.init(min: minimum, max: maximum)
     }
 
     public var center: SIMD3<Float> { (min + max) / 2 }

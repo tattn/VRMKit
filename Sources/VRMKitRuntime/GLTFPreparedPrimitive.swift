@@ -9,15 +9,20 @@ package struct GLTFPreparedPrimitive: @unchecked Sendable {
     package let firstPersonMask: FirstPersonPrimitiveMask
     /// Nil for an unskinned primitive.
     package let jointInfluences: GLTFJointInfluences?
+    /// The vertices where the model rests them, which for a skinned primitive is where its
+    /// joints at rest carry them.
+    package let bounds: GLTFBounds
 
     package init(geometry: GLTFPrimitiveGeometry,
                  cutsHead: Bool,
                  firstPersonMask: FirstPersonPrimitiveMask,
-                 jointInfluences: GLTFJointInfluences?) {
+                 jointInfluences: GLTFJointInfluences?,
+                 bounds: GLTFBounds) {
         self.geometry = geometry
         self.cutsHead = cutsHead
         self.firstPersonMask = firstPersonMask
         self.jointInfluences = jointInfluences
+        self.bounds = bounds
     }
 }
 

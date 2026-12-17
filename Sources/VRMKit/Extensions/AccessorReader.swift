@@ -276,6 +276,50 @@ package extension AccessorReader {
     }
 }
 
+/// The geometry attributes, which `KHR_mesh_quantization` lets a document store as integers
+/// beside glTF's floats. Whatever they are stored as, they read as floats.
+package extension AccessorReader {
+    /// `POSITION`: float, or integers of up to 16 bits, normalized or not.
+    func validatePositions() throws {
+        try validate(.VEC3, as: "POSITION", integers: [.byte, .unsignedByte, .short, .unsignedShort],
+                     normalizedOnly: false)
+    }
+
+    /// `NORMAL`: float, or normalized signed integers, which can point either way.
+    func validateNormals() throws {
+        try validate(.VEC3, as: "NORMAL", integers: [.byte, .short], normalizedOnly: true)
+    }
+
+    /// `TANGENT`: float, or normalized signed integers, as for `NORMAL`.
+    func validateTangents() throws {
+        try validate(.VEC4, as: "TANGENT", integers: [.byte, .short], normalizedOnly: true)
+    }
+
+    /// `TEXCOORD_n`: float, or integers of up to 16 bits, normalized or not.
+    func validateTexcoords(_ key: GLTF.Mesh.Primitive.AttributeKey) throws {
+        try validate(.VEC2, as: "\(key)", integers: [.byte, .unsignedByte, .short, .unsignedShort],
+                     normalizedOnly: false)
+    }
+
+    /// A morph target's `POSITION`: float, or signed integers of up to 16 bits, normalized or
+    /// not, since a displacement goes either way.
+    func validatePositionDisplacements() throws {
+        try validate(.VEC3, as: "a morph target's POSITION", integers: [.byte, .short], normalizedOnly: false)
+    }
+
+    private func validate(_ type: GLTF.Accessor.`Type`, as attribute: String,
+                          integers: Set<GLTF.Accessor.ComponentType>, normalizedOnly: Bool) throws {
+        if componentType != .float {
+            guard integers.contains(componentType), normalized || !normalizedOnly else {
+                throw VRMError._dataInconsistent(
+                    "\(attribute) cannot use \(normalized ? "normalized " : "")\(componentType) components"
+                )
+            }
+        }
+        try validate(type)
+    }
+}
+
 /// The elements a sparse accessor substitutes, read where the document stores them.
 private struct SparseSubstitution: Sendable {
     let count: Int

@@ -73,12 +73,13 @@ final class GLTFResourceCache {
     }
 
     /// glTF extensions this renderer implements, to satisfy `extensionsRequired`: the
-    /// built-in ones (ImageIO decodes WebP), plus whatever the shader chain and the profile
-    /// claim.
+    /// built-in ones (ImageIO decodes WebP, and the decode reads quantized attributes as
+    /// floats), plus whatever the shader chain and the profile claim.
     var supportedRequiredExtensions: Set<String> {
         var extensions: Set<String> = [GLTFExtension.materialsUnlit.rawValue,
                                        GLTFExtension.textureTransform.rawValue,
-                                       GLTFExtension.textureWebP.rawValue]
+                                       GLTFExtension.textureWebP.rawValue,
+                                       GLTFExtension.meshQuantization.rawValue]
         for shader in shaders {
             extensions.formUnion(shader.supportedRequiredExtensions)
         }

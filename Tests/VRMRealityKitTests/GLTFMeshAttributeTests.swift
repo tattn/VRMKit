@@ -137,6 +137,12 @@ struct GLTFMeshAttributeTests {
         /// integer accessor holds raw counts, not the 0...1 weights the joint influences
         /// are built from.
         case unnormalizedJointWeights
+        /// `KHR_mesh_quantization` stores `NORMAL` as floats or normalized signed integers,
+        /// since an unsigned one cannot point backward.
+        case unsignedNormals
+        /// A morph target displaces a vertex either way, so `KHR_mesh_quantization` stores its
+        /// `POSITION` as floats or signed integers.
+        case unsignedMorphTargetPositions
 
         /// What the error has to name, where the failure says which accessor it was.
         var messageFragment: String? {
@@ -145,6 +151,8 @@ struct GLTFMeshAttributeTests {
             case .shortInverseBindMatrices: "inverseBindMatrices"
             case .noWholeTriangle: "TRIANGLES"
             case .unnormalizedJointWeights: "WEIGHTS_0"
+            case .unsignedNormals: "NORMAL"
+            case .unsignedMorphTargetPositions: "morph target"
             }
         }
 
@@ -191,6 +199,20 @@ struct GLTFMeshAttributeTests {
                 // missing `normalized` flag is what fails the load.
                 accessors[weightsIndex]["componentType"] = 5121
                 accessors[weightsIndex]["normalized"] = false
+            case .unsignedNormals:
+                guard let normalIndex = attributes?.int("NORMAL"),
+                      accessors.indices.contains(normalIndex) else {
+                    throw VRMError.dataInconsistent("Missing Seed-san NORMAL accessor")
+                }
+                accessors[normalIndex]["componentType"] = 5121
+                accessors[normalIndex]["normalized"] = true
+            case .unsignedMorphTargetPositions:
+                let targets = json.objects("meshes").lazy.flatMap { $0.objects("primitives") }.flatMap { $0.objects("targets") }
+                guard let positionIndex = targets.lazy.compactMap({ $0.int("POSITION") }).first,
+                      accessors.indices.contains(positionIndex) else {
+                    throw VRMError.dataInconsistent("Missing Seed-san morph target POSITION accessor")
+                }
+                accessors[positionIndex]["componentType"] = 5123
             }
             json["accessors"] = .objects(accessors)
         }

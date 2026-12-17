@@ -60,17 +60,17 @@ struct InstanceOutputTests {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
         let entity = try await TestSupport.sharedLoader(.seedSan).loadEntity()
         let mesh = try #require(entity.deformedMeshes.first { $0.source.skin != nil })
-        try waitForDeformation()
+        try TestSupport.waitForDeformation()
         let rest = positions(of: mesh)
 
         entity.isDeformationSuspended = true
         pose(entity)
         entity.update(deltaTime: 1.0 / 60)
-        try waitForDeformation()
+        try TestSupport.waitForDeformation()
         #expect(positions(of: mesh) == rest)
 
         let copy = entity.snapshot()
-        try waitForDeformation()
+        try TestSupport.waitForDeformation()
         let copied = try #require(copy.modelEntitiesInHierarchy.lazy.compactMap(\.deformedMesh)
             .first { $0.source === mesh.source })
         #expect(positions(of: copied) != rest)
@@ -79,7 +79,7 @@ struct InstanceOutputTests {
         entity.pose?.setLocalTranslation(SIMD3(0, 0.2, 0), ofNode: hips)
         entity.isDeformationSuspended = false
         entity.updateSkinPose()
-        try waitForDeformation()
+        try TestSupport.waitForDeformation()
         #expect(positions(of: mesh) != positions(of: copied))
         #expect(positions(of: mesh) != rest)
     }
@@ -119,14 +119,6 @@ struct InstanceOutputTests {
             }
         }
         return positions
-    }
-
-    @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
-    private func waitForDeformation() throws {
-        // The deformation queue runs its command buffers in order.
-        let commandBuffer = try #require(try GLTFDeformationContext.shared().commandQueue.makeCommandBuffer())
-        commandBuffer.commit()
-        commandBuffer.waitUntilCompleted()
     }
 }
 #endif

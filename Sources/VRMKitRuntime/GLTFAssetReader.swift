@@ -14,6 +14,9 @@ package struct GLTFAssetReader: Sendable {
     package let profile: VRMAssetProfile?
     package let hierarchy: GLTFNodeHierarchy
     package let skins: [GLTFAsset.Skin]
+    /// Each skin's joint matrices with the model at rest, which carry a vertex from where the
+    /// skin binds it to where the model rests it.
+    private let restJointMatrices: [[simd_float4x4]]
     package let decoder: GLTFGeometryDecoder
     private var gltf: GLTF { document.gltf }
 
@@ -47,6 +50,10 @@ package struct GLTFAssetReader: Sendable {
         self.hierarchy = hierarchy
         let accessors = AccessorReaderCache(document: document)
         skins = try gltf.skins.map { try Self.skin($0, accessors: accessors, hierarchy: hierarchy) }
+        let rest = GLTFRestPose(nodes: gltf.nodes, hierarchy: hierarchy)
+        restJointMatrices = skins.map { skin in
+            zip(skin.joints, skin.inverseBindMatrices).map { rest.worldMatrix(at: $0) * $1 }
+        }
 
         var texcoordSelections: [Int: GLTFGeometryDecoder.TexcoordSelection] = [:]
         var samplingNormalTexture: Set<Int> = []
@@ -228,11 +235,13 @@ package struct GLTFAssetReader: Sendable {
                 for (primitiveIndex, primitive) in resolvedPrimitives(of: item.drawn.mesh).enumerated() {
                     let headJoints = item.headJoints
                     let skinIndex = item.key.skinIndex
+                    let restJointMatrices = restJointMatrices(ofSkinAt: skinIndex)
                     group.addTask {
                         try Task.checkCancellation()
                         let key = PrimitiveKey(mesh: meshOffset, primitive: primitiveIndex)
                         guard let geometry = try decoder.decode(primitive, skinIndex: skinIndex) else { return (key, nil) }
-                        return (key, try Self.conditioned(geometry, headJoints: headJoints))
+                        return (key, try Self.conditioned(geometry, headJoints: headJoints,
+                                                          restJointMatrices: restJointMatrices))
                     }
                 }
             }
@@ -259,10 +268,18 @@ package struct GLTFAssetReader: Sendable {
     package func mesh(_ key: MeshKey, nodeIndex: Int) throws -> BuiltMesh {
         let gltfMesh = try gltf.load(\.meshes, at: key.meshIndex)
         let headJoints = headJoints(ofNodeAt: nodeIndex, meshIndex: key.meshIndex, skinIndex: key.skinIndex)
+        let restJointMatrices = restJointMatrices(ofSkinAt: key.skinIndex)
         return try mesh(key, gltfMesh: gltfMesh, primitives: resolvedPrimitives(of: gltfMesh).map { primitive in
             let geometry = try decoder.decode(primitive, skinIndex: key.skinIndex)
-            return (primitive, try geometry.map { try Self.conditioned($0, headJoints: headJoints) })
+            return (primitive, try geometry.map {
+                try Self.conditioned($0, headJoints: headJoints, restJointMatrices: restJointMatrices)
+            })
         })
+    }
+
+    /// Empty for no skin, or one the document lacks, which the decode refuses.
+    private func restJointMatrices(ofSkinAt index: Int?) -> [simd_float4x4] {
+        index.flatMap { restJointMatrices[safe: $0] } ?? []
     }
 
     /// Lays the drawable primitives of a mesh out as one vertex array, one slot each.
@@ -317,12 +334,39 @@ package struct GLTFAssetReader: Sendable {
 
     /// What a mesh derives from a decoded primitive. These walk every vertex or triangle,
     /// which costs as much as the decode itself.
+    ///
+    /// - Parameter restJointMatrices: the skin's joint matrices with the model at rest, in the
+    ///   order the influences index them.
     package static func conditioned(_ geometry: GLTFPrimitiveGeometry,
-                                    headJoints: Set<UInt32>) throws -> GLTFPreparedPrimitive {
-        GLTFPreparedPrimitive(geometry: geometry,
-                              cutsHead: !headJoints.isEmpty,
-                              firstPersonMask: firstPersonMask(of: geometry, headJoints: headJoints),
-                              jointInfluences: geometry.isSkinned ? try jointInfluences(of: geometry) : nil)
+                                    headJoints: Set<UInt32>,
+                                    restJointMatrices: [simd_float4x4]) throws -> GLTFPreparedPrimitive {
+        let jointInfluences = geometry.isSkinned ? try jointInfluences(of: geometry) : nil
+        return GLTFPreparedPrimitive(geometry: geometry,
+                                     cutsHead: !headJoints.isEmpty,
+                                     firstPersonMask: firstPersonMask(of: geometry, headJoints: headJoints),
+                                     jointInfluences: jointInfluences,
+                                     bounds: restBounds(of: geometry.positions, influences: jointInfluences,
+                                                        jointMatrices: restJointMatrices))
+    }
+
+    /// The box around the vertices where the model rests them. A skin binding them where the
+    /// model rests leaves them in place, but not every skin does: `KHR_mesh_quantization`
+    /// stores positions in a box of its own, which the inverse bind matrices scale and move back.
+    private static func restBounds(of positions: [SIMD3<Float>], influences: GLTFJointInfluences?,
+                                   jointMatrices: [simd_float4x4]) -> GLTFBounds {
+        guard let influences else { return GLTFBounds(enclosing: positions) }
+        return GLTFBounds(enclosing: positions.indices.lazy.map { index in
+            let weights = influences.weights[index]
+            // The deformation leaves a vertex no joint drives where it was authored.
+            guard weights.sum() > 0 else { return positions[index] }
+            let joints = influences.joints[index]
+            let position = SIMD4(positions[index], 1)
+            let rested = jointMatrices[Int(joints.x)] * position * weights.x
+                + jointMatrices[Int(joints.y)] * position * weights.y
+                + jointMatrices[Int(joints.z)] * position * weights.z
+                + jointMatrices[Int(joints.w)] * position * weights.w
+            return SIMD3(rested.x, rested.y, rested.z)
+        })
     }
 
     package static func firstPersonMask(of geometry: GLTFPrimitiveGeometry,
@@ -454,13 +498,15 @@ package struct GLTFAssetReader: Sendable {
 
     /// The extensions what this reads implements: the material extensions
     /// ``GLTFMaterialData`` reads, `EXT_texture_webp` whose image a texture then names (for
-    /// the caller to decode, as ImageIO and Android's `AImageDecoder` do), and the VRM
-    /// extensions the profile reads.
+    /// the caller to decode, as ImageIO and Android's `AImageDecoder` do),
+    /// `KHR_mesh_quantization`, whose integer attributes the decode reads as floats, and the
+    /// VRM extensions the profile reads.
     package var readRequiredExtensions: Set<String> {
         Set([GLTFExtension.materialsUnlit.rawValue,
              GLTFExtension.materialsMToon.rawValue,
              GLTFExtension.textureTransform.rawValue,
-             GLTFExtension.textureWebP.rawValue])
+             GLTFExtension.textureWebP.rawValue,
+             GLTFExtension.meshQuantization.rawValue])
             .union(profile?.supportedRequiredExtensions ?? [])
     }
 
