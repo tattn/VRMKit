@@ -35,8 +35,18 @@ package enum GLTFCutoutCoverage {
     /// The base color alpha of an image.
     package enum ImageAlpha: Sendable {
         /// An image without an alpha channel.
-        case opaque
+        case opaque(width: Int, height: Int)
         case varying(AlphaPlane)
+
+        /// The texels whose alpha falls below `threshold`.
+        package func mask(belowAlpha threshold: Int) -> GLTFCutoutMask {
+            switch self {
+            case .opaque(let width, let height):
+                GLTFCutoutMask(uncutWidth: width, height: height)
+            case .varying(let plane):
+                GLTFCutoutMask(width: plane.width, height: plane.height, alpha: plane.alpha, below: threshold)
+            }
+        }
 
 #if canImport(CoreGraphics)
         /// How many rows of an image are drawn at a time. The alpha is a quarter of what is
@@ -49,7 +59,7 @@ package enum GLTFCutoutCoverage {
         package init(_ image: CGImage) throws {
             switch image.alphaInfo {
             case .none, .noneSkipFirst, .noneSkipLast:
-                self = .opaque
+                self = .opaque(width: image.width, height: image.height)
                 return
             case .first, .last, .premultipliedFirst, .premultipliedLast, .alphaOnly:
                 break
@@ -139,8 +149,8 @@ package enum GLTFCutoutCoverage {
         package let imageIndex: Int?
         let primitives: [Primitive]
         let sampling: Sampling
-        let alphaFactor: Float
-        let cutoff: Float
+        /// Nil when the base color factor alone cuts everything out, which only the cutout draw honors.
+        let alphaThreshold: Int?
         /// A material scrolling or rotating its UVs samples the whole image over time.
         let animatesUV: Bool
 
@@ -150,43 +160,54 @@ package enum GLTFCutoutCoverage {
             self.imageIndex = imageIndex
             self.primitives = primitives
             self.sampling = sampling
-            self.alphaFactor = alphaFactor
-            self.cutoff = cutoff
+            alphaThreshold = GLTFCutoutCoverage.threshold(cutoff: cutoff, alphaFactor: alphaFactor)
             self.animatesUV = animatesUV
+        }
+
+        /// The mask deciding reads, or nil when none can cut a texel out: no image, or a cutoff
+        /// no alpha falls below.
+        package var maskRequest: MaskRequest? {
+            guard let imageIndex, let alphaThreshold, alphaThreshold > 0 else { return nil }
+            return MaskRequest(imageIndex: imageIndex, alphaThreshold: alphaThreshold)
         }
 
         /// Whether the material draws opaque.
         ///
-        /// - Parameter alpha: The base color image's alpha, opaque for a material without an image.
-        package func decide(_ alpha: ImageAlpha) -> Bool {
+        /// - Parameter mask: The base color image's mask at ``maskRequest``, nil when it asks for none.
+        package func decide(_ mask: GLTFCutoutMask?) -> Bool {
+            guard alphaThreshold != nil else { return false }
             if animatesUV {
-                return GLTFCutoutCoverage.isOpaqueEverywhere(alpha, alphaFactor: alphaFactor, cutoff: cutoff) ?? false
+                return mask?.cutsAnything != true
             }
             guard !primitives.isEmpty else { return false }
             return primitives.allSatisfy {
-                GLTFCutoutCoverage.samplesOnlyOpaqueTexels(of: alpha,
+                GLTFCutoutCoverage.samplesOnlyOpaqueTexels(of: mask,
                                                            texcoords: $0.texcoords,
                                                            indices: $0.indices,
-                                                           sampling: sampling,
-                                                           alphaFactor: alphaFactor,
-                                                           cutoff: cutoff) == true
+                                                           sampling: sampling) == true
             }
         }
     }
 
+    /// One image's texels below one alpha threshold.
+    package struct MaskRequest: Hashable, Sendable {
+        package let imageIndex: Int
+        package let alphaThreshold: Int
+    }
+
 #if canImport(CoreGraphics)
     /// Which of `materials` draw opaque, by material index, decided in parallel. An image
-    /// shared by several materials is read once. A material whose image cannot be read stays
+    /// shared by several materials is decoded once. A material whose image cannot be read stays
     /// cut out: the read is not failed over it, and whoever draws the image decides what an
     /// unreadable one means.
     ///
     /// - Parameter image: The image at an index, called off the caller's actor.
     package static func decide(_ materials: [Material],
                                image: @escaping @Sendable (Int) throws -> CGImage) async throws -> [Int: Bool] {
-        guard !materials.isEmpty else { return [:] }
+        let imageIndices = Set(materials.compactMap(\.maskRequest?.imageIndex))
         // Nil for an image that cannot be read.
         let alphas = try await withThrowingTaskGroup(of: (Int, ImageAlpha?).self) { group in
-            for imageIndex in Set(materials.compactMap(\.imageIndex)) {
+            for imageIndex in imageIndices {
                 group.addTask {
                     try Task.checkCancellation()
                     do {
@@ -198,19 +219,65 @@ package enum GLTFCutoutCoverage {
                     }
                 }
             }
-            var alphas: [Int: ImageAlpha?] = [:]
+            var alphas: [Int: ImageAlpha] = [:]
             for try await (imageIndex, alpha) in group {
                 alphas[imageIndex] = alpha
             }
             return alphas
         }
-        return try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
-            for material in materials {
-                let alpha = material.imageIndex.map { alphas[$0] ?? nil } ?? .opaque
+        return try await decide(materials, mask: { request in
+            guard let alpha = alphas[request.imageIndex] else {
+                throw VRMError._dataInconsistent("image \(request.imageIndex) cannot be decoded")
+            }
+            return alpha.mask(belowAlpha: request.alphaThreshold)
+        })
+    }
+#endif
+
+    /// Which of `materials` draw opaque, by material index, decided in parallel. Each mask is
+    /// asked for once. A material whose mask `mask` throws for stays cut out, and the read is
+    /// not failed over it.
+    ///
+    /// - Parameter mask: Called off the caller's actor.
+    package static func decide(_ materials: [Material],
+                               mask: @escaping @Sendable (MaskRequest) async throws -> GLTFCutoutMask) async throws -> [Int: Bool] {
+        guard !materials.isEmpty else { return [:] }
+        // Missing a mask that cannot be read.
+        let masks = try await withThrowingTaskGroup(of: (MaskRequest, GLTFCutoutMask?).self) { group in
+            for request in Set(materials.compactMap(\.maskRequest)) {
                 group.addTask {
                     try Task.checkCancellation()
-                    guard let alpha else { return (material.index, false) }
-                    return (material.index, material.decide(alpha))
+                    do {
+                        // Awaited before the tuple is built: awaiting inside it lost the
+                        // request in a release build, filing every mask under one request.
+                        let read = try await mask(request)
+                        return (request, read)
+                    } catch let cancellation as CancellationError {
+                        throw cancellation
+                    } catch {
+                        return (request, nil)
+                    }
+                }
+            }
+            var masks: [MaskRequest: GLTFCutoutMask] = [:]
+            for try await (request, mask) in group {
+                masks[request] = mask
+            }
+            return masks
+        }
+        return try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
+            for material in materials {
+                let mask = material.maskRequest.map { masks[$0] }
+                group.addTask {
+                    try Task.checkCancellation()
+                    switch mask {
+                    case .none:
+                        return (material.index, material.decide(nil))
+                    case .some(.some(let mask)):
+                        return (material.index, material.decide(mask))
+                    case .some(.none):
+                        return (material.index, false)
+                    }
                 }
             }
             var decided: [Int: Bool] = [:]
@@ -220,27 +287,20 @@ package enum GLTFCutoutCoverage {
             return decided
         }
     }
-#endif
 
-    /// Whether every texel whose center the triangles cover has an alpha of at least `cutoff`
-    /// once `alphaFactor` is applied.
+    /// Whether no texel whose center the triangles cover is cut out.
     ///
-    /// `nil` when nothing can be told: no triangles, or a factor that cuts everything out,
-    /// which only the cutout draw honors.
-    package static func samplesOnlyOpaqueTexels(of alpha: ImageAlpha,
+    /// - Parameter mask: Nil for an image that cuts no texel out.
+    /// - Returns: Nil when there are no triangles to tell by.
+    package static func samplesOnlyOpaqueTexels(of mask: GLTFCutoutMask?,
                                                 texcoords: [SIMD2<Float>],
                                                 indices: [UInt32],
-                                                sampling: Sampling,
-                                                alphaFactor: Float,
-                                                cutoff: Float) -> Bool? {
-        guard indices.count >= 3, alphaFactor >= cutoff else { return nil }
-        guard case .varying(let plane) = alpha else { return true }
-        // Texel alpha is 8-bit, so compare at that precision rather than in floats.
-        let threshold = Self.threshold(cutoff: cutoff, alphaFactor: alphaFactor)
-        guard threshold > 0 else { return true }
+                                                sampling: Sampling) -> Bool? {
+        guard indices.count >= 3 else { return nil }
+        guard let mask, mask.cutsAnything else { return true }
         let transform = sampling.transform
         let rotation = (cos: cos(transform.rotation), sin: sin(transform.rotation))
-        let size = SIMD2<Float>(Float(plane.width), Float(plane.height))
+        let size = SIMD2<Float>(Float(mask.width), Float(mask.height))
         func texel(_ uv: SIMD2<Float>) -> SIMD2<Float> {
             // KHR_texture_transform: rotate, scale, then offset, as the shader does.
             let rotated = SIMD2<Float>(rotation.cos * uv.x + rotation.sin * uv.y,
@@ -253,42 +313,35 @@ package enum GLTFCutoutCoverage {
             let b = texel(texcoords[Int(indices[triangle * 3 + 1])])
             let c = texel(texcoords[Int(indices[triangle * 3 + 2])])
             guard a.x.isFinite, a.y.isFinite, b.x.isFinite, b.y.isFinite, c.x.isFinite, c.y.isFinite else { continue }
-            if !coversOnlyOpaqueTexels(plane, a, b, c, sampling: sampling, threshold: threshold) {
+            if !coversOnlyOpaqueTexels(mask, a, b, c, sampling: sampling) {
                 return false
             }
         }
         return true
     }
 
-    /// Whether every texel of the image is opaque, for a material whose UVs move over time.
-    /// `nil` when the factor cuts everything out.
-    package static func isOpaqueEverywhere(_ alpha: ImageAlpha, alphaFactor: Float, cutoff: Float) -> Bool? {
+    /// The texel alpha below which a sample is cut out, in the image's 8-bit scale:
+    /// `alpha * alphaFactor < cutoff` ⇔ `alpha < cutoff / alphaFactor`. Texel alpha is 8-bit, so
+    /// this compares at that precision rather than in floats. Nil when the factor alone cuts
+    /// everything out.
+    package static func threshold(cutoff: Float, alphaFactor: Float) -> Int? {
         guard alphaFactor >= cutoff else { return nil }
-        guard case .varying(let plane) = alpha else { return true }
-        let threshold = Self.threshold(cutoff: cutoff, alphaFactor: alphaFactor)
-        return !plane.alpha.contains { Int($0) < threshold }
-    }
-
-    /// The texel alpha below which a sample is cut out, in the plane's 8-bit scale:
-    /// `alpha * alphaFactor < cutoff` ⇔ `alpha < cutoff / alphaFactor`.
-    package static func threshold(cutoff: Float, alphaFactor: Float) -> Int {
         guard alphaFactor > 0 else { return 0 }
         return Int((cutoff / alphaFactor * 255).rounded(.up))
     }
 
     /// Walks the texels whose centers lie in the triangle row by row rather than its bounding
     /// box, keeping a long thin triangle such as a hair strip to the texels it covers.
-    private static func coversOnlyOpaqueTexels(_ plane: AlphaPlane,
+    private static func coversOnlyOpaqueTexels(_ mask: GLTFCutoutMask,
                                                _ a: SIMD2<Float>,
                                                _ b: SIMD2<Float>,
                                                _ c: SIMD2<Float>,
-                                               sampling: Sampling,
-                                               threshold: Int) -> Bool {
+                                               sampling: Sampling) -> Bool {
         let minY = Int(floor(min(a.y, b.y, c.y)))
         let maxY = Int(ceil(max(a.y, b.y, c.y)))
-        // A triangle spanning the plane many times over samples it whole.
-        guard maxY - minY <= plane.height * 4, max(a.x, b.x, c.x) - min(a.x, b.x, c.x) <= Float(plane.width * 4) else {
-            return !plane.alpha.contains { Int($0) < threshold }
+        // A triangle spanning the image many times over samples it whole.
+        guard maxY - minY <= mask.height * 4, max(a.x, b.x, c.x) - min(a.x, b.x, c.x) <= Float(mask.width * 4) else {
+            return !mask.cutsAnything
         }
         let edges = [(a, b), (b, c), (c, a)]
         for y in minY..<maxY {
@@ -303,15 +356,14 @@ package enum GLTFCutoutCoverage {
                 left = min(left, x)
                 right = max(right, x)
             }
-            guard left <= right, let row = wrapped(y, plane.height, sampling.wrapT) else { continue }
-            let rowStart = row * plane.width
+            guard left <= right, let row = wrapped(y, mask.height, sampling.wrapT) else { continue }
             // Texels whose centers lie in [left, right].
             let firstX = Int((left - 0.5).rounded(.up))
             let lastX = Int((right - 0.5).rounded(.down))
             guard firstX <= lastX else { continue }
             for x in firstX...lastX {
-                guard let column = wrapped(x, plane.width, sampling.wrapS) else { continue }
-                if Int(plane.alpha[rowStart + column]) < threshold { return false }
+                guard let column = wrapped(x, mask.width, sampling.wrapS) else { continue }
+                if mask.isCut(column: column, row: row) { return false }
             }
         }
         return true

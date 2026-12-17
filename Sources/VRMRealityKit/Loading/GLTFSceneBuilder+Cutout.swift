@@ -17,8 +17,10 @@ extension GLTFSceneBuilder {
         var decided = false
         if let material = try? cutoutCoverage(ofMaterialAt: index) {
             do {
-                let alpha = try material.imageIndex.map { try GLTFCutoutCoverage.ImageAlpha(image(withImageIndex: $0)) } ?? .opaque
-                decided = material.decide(alpha)
+                let mask = try material.maskRequest.map {
+                    try GLTFCutoutCoverage.ImageAlpha(image(withImageIndex: $0.imageIndex)).mask(belowAlpha: $0.alphaThreshold)
+                }
+                decided = material.decide(mask)
             } catch {
                 // An image that cannot be read leaves the material cut out.
             }
@@ -42,9 +44,9 @@ extension GLTFSceneBuilder {
         let decoded = DecodedImages(images: prepared.images)
         // A build making no textures has decoded none, so the image is decoded here, as the
         // texture pass would have, and dropped once read.
-        let decided = try await GLTFCutoutCoverage.decide(materials) { index in
+        let decided = try await GLTFCutoutCoverage.decide(materials, image: { index in
             try decoded.images[index] ?? Self.clamped(document.image(at: index), to: maxTextureDimension)
-        }
+        })
         for (index, draws) in decided {
             resources.cutoutsDrawnOpaque[index] = draws
         }

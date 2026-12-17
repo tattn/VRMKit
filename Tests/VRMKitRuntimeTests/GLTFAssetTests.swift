@@ -176,8 +176,22 @@ struct GLTFAssetTests {
         let read = try await GLTFAsset.load(vrm: try VRM(data: data))
         #expect(read.materials[0].alphaMode == .MASK)
         #expect(read.materials[0].resolvedAlphaMode == resolved)
-        let undecided = try await GLTFAsset.load(vrm: try VRM(data: data), decidesCutoutCoverage: false)
+        let undecided = try await GLTFAsset.load(vrm: try VRM(data: data), cutoutCoverage: .none)
         #expect(undecided.materials[0].resolvedAlphaMode == .MASK)
+
+        let requests = MaskRequests()
+        let fromMasks = try await GLTFAsset.load(vrm: try VRM(data: data), cutoutCoverage: .masks { request in
+            await requests.append(request)
+            return try request.decodingImage()
+        })
+        #expect(fromMasks.materials[0].resolvedAlphaMode == resolved)
+        // A factor under the cutoff cuts the material out whatever its image holds.
+        let asked = await requests.all
+        #expect(asked.count == (baseColorAlpha < 0.5 ? 0 : 1))
+        if let request = asked.first {
+            #expect(request.alphaThreshold == Int((0.5 / baseColorAlpha * 255).rounded(.up)))
+            #expect(try request.image.data() == fromMasks.images[request.image.index].data())
+        }
     }
 
     /// A base color image that cannot be decoded tells nothing of its alpha, so the material
@@ -198,6 +212,27 @@ struct GLTFAssetTests {
         #expect(read.materials[0].resolvedAlphaMode == .MASK)
     }
 #endif
+
+    /// A mask source decides without decoding: a mask cutting nothing out draws the material
+    /// opaque, one cutting every texel out or one it cannot give leaves it MASK.
+    @Test(arguments: [(Optional([UInt8]()), GLTF.Material.AlphaMode.OPAQUE),
+                      ([UInt8](repeating: 0xFF, count: 256 * 256 / 8), .MASK),
+                      (nil, .MASK)])
+    func testAMaskSourceDecidesWhichMaskMaterialsDrawOpaque(bits: [UInt8]?,
+                                                           resolved: GLTF.Material.AlphaMode) async throws {
+        let data = try VRMSampleAsset.seedSan.rewritingJSON { json in
+            var materials = json.objects("materials")
+            materials[0]["alphaMode"] = .string("MASK")
+            json["materials"] = .objects(materials)
+        }
+        let read = try await GLTFAsset.load(vrm: try VRM(data: data), cutoutCoverage: .masks { _ in
+            guard let bits, let mask = GLTFCutoutMask(width: 256, height: 256, bits: bits) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return mask
+        })
+        #expect(read.materials[0].resolvedAlphaMode == resolved)
+    }
 
     /// A document requiring what the read cannot honor fails it, rather than reading as if
     /// the extension were absent.
@@ -261,5 +296,13 @@ struct GLTFAssetTests {
             current = asset.nodes[parent].parent
         }
         return ancestors
+    }
+}
+
+private actor MaskRequests {
+    private(set) var all: [GLTFCutoutMaskRequest] = []
+
+    func append(_ request: GLTFCutoutMaskRequest) {
+        all.append(request)
     }
 }

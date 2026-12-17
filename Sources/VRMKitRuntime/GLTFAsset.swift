@@ -121,17 +121,17 @@ public final class GLTFAsset: Sendable {
     /// Reads a plain glTF's scene, its default one unless told otherwise. The vertex data of
     /// its meshes decodes concurrently.
     ///
-    /// - Parameter decidesCutoutCoverage: whether to read the base color image of every MASK
-    ///   material to tell which discard nothing (``GLTFMaterialData/resolvedAlphaMode``). A
-    ///   reader that never draws the model can skip it.
+    /// - Parameter cutoutCoverage: how to tell the MASK materials that discard nothing
+    ///   (``GLTFMaterialData/resolvedAlphaMode``). A reader that never draws the model can pass
+    ///   ``GLTFCutoutCoverageSource/none``.
     /// - Throws: when the glTF holds several scenes, names no default one and none is given,
     ///   or requires an extension this does not read (``GLTFMaterialData``).
     public static func load(document: GLTFDocument, sceneIndex: Int? = nil,
-                            decidesCutoutCoverage: Bool = true) async throws -> GLTFAsset {
+                            cutoutCoverage: GLTFCutoutCoverageSource = .decodingImages) async throws -> GLTFAsset {
         let reader = try GLTFAssetReader(document: document)
         try reader.validateRequiredExtensions(supported: reader.readRequiredExtensions, readsMToon: true)
         return try await reader.asset(sceneIndex: sceneIndex ?? document.gltf.defaultSceneIndex(),
-                                      decidesCutoutCoverage: decidesCutoutCoverage)
+                                      cutoutCoverage: cutoutCoverage)
     }
 
     /// Reads a VRM's scene, with VRM's morph target sharing.
@@ -141,19 +141,19 @@ public final class GLTFAsset: Sendable {
     ///   model from its own eyes can skip it; an `auto` mesh then draws whole in
     ///   ``FirstPersonRenderMode/firstPerson`` too.
     /// - Parameter additions: the caller's own morph targets and expressions to add.
-    /// - Parameter decidesCutoutCoverage: whether to read the base color image of every MASK
-    ///   material to tell which discard nothing (``GLTFMaterialData/resolvedAlphaMode``). A
-    ///   reader that never draws the model can skip it.
+    /// - Parameter cutoutCoverage: how to tell the MASK materials that discard nothing
+    ///   (``GLTFMaterialData/resolvedAlphaMode``). A reader that never draws the model can pass
+    ///   ``GLTFCutoutCoverageSource/none``.
     /// - Throws: when the VRM requires an extension this does not read, or a spring bone or
     ///   node constraint spec version this does not read.
     public static func load(vrm: VRM, preparesFirstPerson: Bool = true,
                             additions: VRMAssetAdditions? = nil,
-                            decidesCutoutCoverage: Bool = true) async throws -> GLTFAsset {
+                            cutoutCoverage: GLTFCutoutCoverageSource = .decodingImages) async throws -> GLTFAsset {
         let reader = try GLTFAssetReader(document: vrm.document,
                                          profile: VRMAssetProfile(vrm: vrm, preparesFirstPerson: preparesFirstPerson,
                                                                   additions: additions))
         try reader.validateRequiredExtensions(supported: reader.readRequiredExtensions, readsMToon: true)
         return try await reader.asset(sceneIndex: vrm.document.gltf.defaultSceneIndex(),
-                                      decidesCutoutCoverage: decidesCutoutCoverage)
+                                      cutoutCoverage: cutoutCoverage)
     }
 }

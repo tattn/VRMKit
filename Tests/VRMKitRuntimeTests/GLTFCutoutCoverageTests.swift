@@ -12,13 +12,14 @@ import VRMTestSupport
 struct GLTFCutoutCoverageTests {
     private typealias Coverage = GLTFCutoutCoverage
 
-    /// A 4×4 alpha plane, opaque but for the texels named.
-    private func plane(transparent: [(x: Int, y: Int)]) -> Coverage.ImageAlpha {
+    /// A 4×4 image's mask at a cutoff of 0.5, opaque but for the texels named.
+    private func mask(transparent: [(x: Int, y: Int)]) -> GLTFCutoutMask {
         var alpha = [UInt8](repeating: 255, count: 16)
         for texel in transparent {
             alpha[texel.y * 4 + texel.x] = 0
         }
-        return .varying(Coverage.AlphaPlane(width: 4, height: 4, alpha: alpha))
+        return Coverage.ImageAlpha.varying(Coverage.AlphaPlane(width: 4, height: 4, alpha: alpha))
+            .mask(belowAlpha: Coverage.threshold(cutoff: 0.5, alphaFactor: 1)!)
     }
 
     /// One triangle covering the top-left half of the plane.
@@ -53,51 +54,54 @@ struct GLTFCutoutCoverageTests {
                samplesOnlyOpaqueTexels: false)
     ])
     func testTheTexelsATriangleSamplesDecideWhetherItCutsOut(_ sample: Sample) {
-        #expect(Coverage.samplesOnlyOpaqueTexels(of: plane(transparent: [sample.transparent]),
+        #expect(Coverage.samplesOnlyOpaqueTexels(of: mask(transparent: [sample.transparent]),
                                                  texcoords: sample.texcoords,
                                                  indices: sample.indices,
-                                                 sampling: sample.sampling,
-                                                 alphaFactor: 1,
-                                                 cutoff: 0.5) == sample.samplesOnlyOpaqueTexels)
+                                                 sampling: sample.sampling) == sample.samplesOnlyOpaqueTexels)
     }
 
     @Test
     func testBaseColorAlphaFactorCountsTowardTheCutoff() {
         var alpha = [UInt8](repeating: 255, count: 16)
         alpha[0] = 160
-        let plane = Coverage.ImageAlpha.varying(Coverage.AlphaPlane(width: 4, height: 4, alpha: alpha))
-        #expect(Coverage.samplesOnlyOpaqueTexels(of: plane,
-                                                 texcoords: Self.topLeft,
-                                                 indices: [0, 1, 2],
-                                                 sampling: .init(),
-                                                 alphaFactor: 1,
-                                                 cutoff: 0.5) == true)
+        let image = Coverage.ImageAlpha.varying(Coverage.AlphaPlane(width: 4, height: 4, alpha: alpha))
+        func material(alphaFactor: Float) -> Coverage.Material {
+            Coverage.Material(index: 0, imageIndex: 0, primitives: [], sampling: .init(),
+                              alphaFactor: alphaFactor, cutoff: 0.5, animatesUV: true)
+        }
+        func decide(alphaFactor: Float) -> Bool {
+            let material = material(alphaFactor: alphaFactor)
+            return material.decide(material.maskRequest.map { image.mask(belowAlpha: $0.alphaThreshold) })
+        }
+        #expect(decide(alphaFactor: 1))
         // 160 / 255 × 0.7 < 0.5
-        #expect(Coverage.samplesOnlyOpaqueTexels(of: plane,
-                                                 texcoords: Self.topLeft,
-                                                 indices: [0, 1, 2],
-                                                 sampling: .init(),
-                                                 alphaFactor: 0.7,
-                                                 cutoff: 0.5) == false)
-        // A factor under the cutoff cuts the whole material out: nothing to decide.
-        #expect(Coverage.samplesOnlyOpaqueTexels(of: plane,
-                                                 texcoords: Self.topLeft,
-                                                 indices: [0, 1, 2],
-                                                 sampling: .init(),
-                                                 alphaFactor: 0.4,
-                                                 cutoff: 0.5) == nil)
+        #expect(!decide(alphaFactor: 0.7))
+        // A factor under the cutoff cuts the whole material out: nothing to decide by.
+        #expect(material(alphaFactor: 0.4).maskRequest == nil)
+        #expect(!decide(alphaFactor: 0.4))
     }
 
     @Test
-    func testImageWithoutAlphaIsOpaqueEverywhere() {
-        #expect(Coverage.samplesOnlyOpaqueTexels(of: .opaque,
+    func testImageWithoutAlphaCutsNothingOut() {
+        let mask = Coverage.ImageAlpha.opaque(width: 4, height: 4).mask(belowAlpha: 128)
+        #expect(mask.bits.isEmpty)
+        #expect(Coverage.samplesOnlyOpaqueTexels(of: mask,
                                                  texcoords: Self.topLeft,
                                                  indices: [0, 1, 2],
-                                                 sampling: .init(),
-                                                 alphaFactor: 1,
-                                                 cutoff: 0.5) == true)
-        #expect(Coverage.isOpaqueEverywhere(.opaque, alphaFactor: 1, cutoff: 0.5) == true)
-        #expect(Coverage.isOpaqueEverywhere(plane(transparent: [(x: 3, y: 3)]), alphaFactor: 1, cutoff: 0.5) == false)
+                                                 sampling: .init()) == true)
+        let animated = Coverage.Material(index: 0, imageIndex: 0, primitives: [], sampling: .init(),
+                                         alphaFactor: 1, cutoff: 0.5, animatesUV: true)
+        #expect(animated.decide(mask))
+        #expect(!animated.decide(self.mask(transparent: [(x: 3, y: 3)])))
+    }
+
+    @Test
+    func testMaskReadsItsBitsRowsFromTheTopLowBitFirst() throws {
+        let cut = mask(transparent: [(x: 1, y: 0), (x: 0, y: 3)])
+        #expect(cut.bits == [0b0000_0010, 0b0001_0000])
+        #expect(try #require(GLTFCutoutMask(width: 4, height: 4, bits: cut.bits)) == cut)
+        #expect(try #require(GLTFCutoutMask(width: 4, height: 4, bits: [0, 0])).bits.isEmpty)
+        #expect(GLTFCutoutMask(width: 4, height: 4, bits: [1]) == nil)
     }
 
 #if canImport(CoreGraphics)
@@ -115,7 +119,7 @@ struct GLTFCutoutCoverageTests {
 
         let opaque = try #require(CGContext(data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
                                             space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
-        guard case .opaque = try Coverage.ImageAlpha(try #require(opaque.makeImage())) else {
+        guard case .opaque(2, 2) = try Coverage.ImageAlpha(try #require(opaque.makeImage())) else {
             Issue.record("an image without an alpha channel reads as varying")
             return
         }
@@ -169,7 +173,10 @@ struct GLTFCutoutCoverageTests {
         let material = Coverage.Material(index: 0, imageIndex: 0, primitives: [], sampling: .init(),
                                          alphaFactor: 1, cutoff: 0.5, animatesUV: false)
         await #expect(throws: CancellationError.self) {
-            try await Coverage.decide([material]) { _ in throw CancellationError() }
+            try await Coverage.decide([material], image: { _ in throw CancellationError() })
+        }
+        await #expect(throws: CancellationError.self) {
+            try await Coverage.decide([material], mask: { _ in throw CancellationError() })
         }
     }
 

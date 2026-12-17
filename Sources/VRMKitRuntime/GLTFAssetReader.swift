@@ -76,12 +76,12 @@ package struct GLTFAssetReader: Sendable {
 
     /// The scene at `sceneIndex`, every mesh it draws decoded concurrently.
     ///
-    /// - Parameter decidesCutoutCoverage: whether to tell the MASK materials that discard
-    ///   nothing (``GLTFMaterialData/resolvedAlphaMode``).
-    package func asset(sceneIndex: Int, decidesCutoutCoverage: Bool) async throws -> GLTFAsset {
+    /// - Parameter cutoutCoverage: how to tell the MASK materials that discard nothing
+    ///   (``GLTFMaterialData/resolvedAlphaMode``).
+    package func asset(sceneIndex: Int, cutoutCoverage: GLTFCutoutCoverageSource) async throws -> GLTFAsset {
         let drawn = try drawnMeshes(sceneIndex: sceneIndex)
         let decoded = try await meshes(for: drawn, excluding: [])
-        let cutoutsDrawnOpaque = decidesCutoutCoverage ? try await cutoutsDrawnOpaque(drawn: drawn, meshes: decoded) : []
+        let cutoutsDrawnOpaque = try await cutoutsDrawnOpaque(drawn: drawn, meshes: decoded, source: cutoutCoverage)
         return try asset(sceneIndex: sceneIndex, meshes: decoded, cutoutsDrawnOpaque: cutoutsDrawnOpaque)
     }
 
@@ -627,21 +627,36 @@ package struct GLTFAssetReader: Sendable {
         Set(drawn.flatMap { resolvedPrimitives(of: $0.mesh).compactMap(\.material) })
     }
 
-    /// The MASK materials `drawn` draws whose base color never falls below the cutoff.
-    /// Deciding reads their base color images, so where none decodes, none is found.
-    private func cutoutsDrawnOpaque(drawn: [DrawnMesh], meshes decoded: [MeshKey: BuiltMesh]) async throws -> Set<Int> {
-#if canImport(CoreGraphics)
-        let materials = try drawnMaterialIndices(of: drawn).sorted().compactMap { index in
-            try cutoutCoverage(ofMaterialAt: index, drawn: drawn) { key, nodeIndex in
-                try (decoded[key] ?? mesh(key, nodeIndex: nodeIndex)).mesh
+    /// The MASK materials `drawn` draws whose base color never falls below the cutoff, as
+    /// `source` tells them.
+    private func cutoutsDrawnOpaque(drawn: [DrawnMesh], meshes decoded: [MeshKey: BuiltMesh],
+                                    source: GLTFCutoutCoverageSource) async throws -> Set<Int> {
+        func materials() throws -> [GLTFCutoutCoverage.Material] {
+            try drawnMaterialIndices(of: drawn).sorted().compactMap { index in
+                try cutoutCoverage(ofMaterialAt: index, drawn: drawn) { key, nodeIndex in
+                    try (decoded[key] ?? mesh(key, nodeIndex: nodeIndex)).mesh
+                }
             }
         }
         let document = document
-        let decided = try await GLTFCutoutCoverage.decide(materials) { try document.image(at: $0) }
-        return Set(decided.filter(\.value).keys)
+        let decided: [Int: Bool]
+        switch source {
+        case .none:
+            return []
+        case .decodingImages:
+#if canImport(CoreGraphics)
+            decided = try await GLTFCutoutCoverage.decide(try materials(), image: { try document.image(at: $0) })
 #else
-        return []
+            return []
 #endif
+        case .masks(let mask):
+            decided = try await GLTFCutoutCoverage.decide(try materials(), mask: { request in
+                try await mask(GLTFCutoutMaskRequest(imageIndex: request.imageIndex,
+                                                     alphaThreshold: request.alphaThreshold,
+                                                     document: document))
+            })
+        }
+        return Set(decided.filter(\.value).keys)
     }
 
     // MARK: - Materials
