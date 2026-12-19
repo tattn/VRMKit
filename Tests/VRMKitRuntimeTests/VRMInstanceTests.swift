@@ -38,6 +38,24 @@ struct VRMInstanceTests {
         #expect(still.visibility.isEmpty)
     }
 
+    /// Skins that bind alike share one solve, and each still carries the matrices of its own joints.
+    @Test(arguments: [VRMSampleAsset.seedSan, .aliciaSolid])
+    func testEverySkinCarriesItsOwnJointMatrices(_ asset: VRMSampleAsset) async throws {
+        let model = try await instance(asset)
+        let head = try #require(model.node(for: .head))
+        model.pose.setLocalRotation(simd_quatf(angle: 0.3, axis: SIMD3(0, 1, 0)), ofNode: head)
+        var reader = model.makeOutputReader(solvesSkins: true)
+
+        for solved in reader.takeChanges().skins {
+            let skin = model.asset.skins[solved.skinIndex]
+            let meshSpace = model.pose.modelMatrix(ofNode: solved.nodeIndex).inverse
+            let expected = zip(skin.joints, skin.inverseBindMatrices).map { joint, inverseBind in
+                meshSpace * model.pose.modelMatrix(ofNode: joint) * inverseBind
+            }
+            #expect(solved.jointMatrices == expected)
+        }
+    }
+
     /// A target added to a mesh comes after its own, an added expression drives it, and what
     /// the model states draws as before.
     @Test

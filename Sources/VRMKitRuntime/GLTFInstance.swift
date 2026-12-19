@@ -272,22 +272,33 @@ public class GLTFInstance {
         .sorted { $0.key < $1.key }
         .compactMap { node, mesh in asset.meshes[mesh].skinIndex.map { (node, $0) } }
 
+    /// For each skin, the first one with the same joints and inverse bind matrices. Exporters
+    /// often write a skin per mesh that all bind to one skeleton alike.
+    private lazy var sharedSkins: [Int] = asset.skins.indices.map { index in
+        let skin = asset.skins[index]
+        return asset.skins[..<index].firstIndex {
+            $0.joints == skin.joints && $0.inverseBindMatrices == skin.inverseBindMatrices
+        } ?? index
+    }
+
     func skinPoses() -> [GLTFFrameOutput.SkinPose] {
-        skinnedNodes.map { node, skinIndex in
+        var rootMatrices: [Int: [simd_float4x4]] = [:]
+        return skinnedNodes.map { node, skinIndex in
             let skin = asset.skins[skinIndex]
-            var matrices: [simd_float4x4] = []
-            matrices.reserveCapacity(skin.joints.count)
+            let matrices: [simd_float4x4]
             // Skinned meshes mostly hang off the model's root untransformed, which spares
-            // a product per joint.
+            // a product per joint and lets the meshes bound alike share one solve.
             let meshModel = pose.modelMatrix(ofNode: node)
             if meshModel == matrix_identity_float4x4 {
-                for (joint, inverseBind) in zip(skin.joints, skin.inverseBindMatrices) {
-                    matrices.append(pose.modelMatrix(ofNode: joint) * inverseBind)
+                let shared = sharedSkins[skinIndex]
+                matrices = rootMatrices[shared] ?? zip(skin.joints, skin.inverseBindMatrices).map { joint, inverseBind in
+                    pose.modelMatrix(ofNode: joint) * inverseBind
                 }
+                rootMatrices[shared] = matrices
             } else {
                 let meshSpace = meshModel.inverse
-                for (joint, inverseBind) in zip(skin.joints, skin.inverseBindMatrices) {
-                    matrices.append(meshSpace * pose.modelMatrix(ofNode: joint) * inverseBind)
+                matrices = zip(skin.joints, skin.inverseBindMatrices).map { joint, inverseBind in
+                    meshSpace * pose.modelMatrix(ofNode: joint) * inverseBind
                 }
             }
             return GLTFFrameOutput.SkinPose(nodeIndex: node, skinIndex: skinIndex, jointMatrices: matrices)
