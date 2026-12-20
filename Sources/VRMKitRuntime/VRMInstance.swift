@@ -143,7 +143,7 @@ public final class VRMInstance: GLTFInstance {
                 case .color:
                     return material.material.pbrMetallicRoughness?.baseColorFactor ?? SIMD4(repeating: 1)
                 case .emissionColor:
-                    if case .physicallyBased = material.shading { return SIMD4(material.material.emissiveFactor, 1) }
+                    if case .physicallyBased = material.shading { return SIMD4(material.material.emission, 1) }
                     return SIMD4(repeating: 1)
                 case .shadeColor, .matcapColor, .rimColor, .outlineColor:
                     return SIMD4(repeating: 1)

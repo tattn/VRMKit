@@ -68,11 +68,28 @@ struct EmissionRenderingTests {
         #expect(half.max() < full.max() - 20, "half the factor must dim it: \(full) -> \(half)")
     }
 
+    /// `KHR_materials_emissive_strength` scales the factor, with a texture and without one.
+    @Test(arguments: [SIMD3<UInt8>(repeating: 200), nil])
+    func theStrengthScalesTheFactor(texel: SIMD3<UInt8>?) async throws {
+        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *), OffscreenRenderer.isAvailable else { return }
+        let factor = SIMD3<Float>(repeating: 0.25)
+        let plain = try await centerColor(factor: factor, texel: texel)
+#if os(visionOS)
+        guard plain != .zero else { return }
+#endif
+        let dark = try await centerColor(factor: .zero, texel: texel)
+        let off = try await centerColor(factor: factor, strength: 0, texel: texel)
+        let bright = try await centerColor(factor: factor, strength: 8, texel: texel)
+        #expect(abs(off - dark).max() < 12, "no strength must not glow: \(dark) -> \(off)")
+        #expect(bright.min() > plain.max() + 20, "a strength above 1 must brighten it: \(plain) -> \(bright)")
+    }
+
     @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
-    private func centerColor(factor: SIMD3<Float>, texel: SIMD3<UInt8>) async throws -> SIMD3<Float> {
+    private func centerColor(factor: SIMD3<Float>, strength: Float? = nil,
+                             texel: SIMD3<UInt8>?) async throws -> SIMD3<Float> {
         var attempts = 1
         while true {
-            let entity = try await GLTFEntityLoader(withData: Self.quadGLTF(factor: factor, texel: texel)).loadEntity()
+            let entity = try await GLTFEntityLoader(withData: Self.quadGLTF(factor: factor, strength: strength, texel: texel)).loadEntity()
             let rendered = try OffscreenRenderer.render(entity, size: Self.size)
             let center = rendered[Self.size / 2][Self.size / 2]
             // RealityKit hands back a blank frame now and then; the quad's specular
@@ -83,15 +100,29 @@ struct EmissionRenderingTests {
     }
 
     /// A quad covering x, y in [-1, 1] whose black, rough, dielectric surface shows
-    /// little but its emission, textured with one `texel` color.
+    /// little but its emission, textured with one `texel` color if there is one.
     @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
-    private static func quadGLTF(factor: SIMD3<Float>, texel: SIMD3<UInt8>) throws -> Data {
+    private static func quadGLTF(factor: SIMD3<Float>, strength: Float?, texel: SIMD3<UInt8>?) throws -> Data {
         var buffer = Data(littleEndianFloats: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0,
                                                0, 1, 1, 1, 1, 0, 0, 0])
         let indexOffset = buffer.count
         buffer.appendLittleEndian([0, 1, 2, 0, 2, 3])
 
-        let png = try OffscreenRenderer.makeTexturePNG(size: 2) { _, _ in texel }
+        let png = try OffscreenRenderer.makeTexturePNG(size: 2) { _, _ in texel ?? .zero }
+        var material: JSONObject = [
+            "pbrMetallicRoughness": [
+                "baseColorFactor": [0, 0, 0, 1],
+                "metallicFactor": 0,
+                "roughnessFactor": 1,
+            ],
+            "emissiveFactor": .numbers([factor.x, factor.y, factor.z]),
+        ]
+        if texel != nil {
+            material["emissiveTexture"] = ["index": 0]
+        }
+        if let strength {
+            material["extensions"] = ["KHR_materials_emissive_strength": ["emissiveStrength": .double(Double(strength))]]
+        }
         let json: JSONObject = [
             "asset": ["version": "2.0"],
             "scene": 0,
@@ -102,15 +133,7 @@ struct EmissionRenderingTests {
                 "indices": 2,
                 "material": 0,
             ]]]],
-            "materials": [[
-                "pbrMetallicRoughness": [
-                    "baseColorFactor": [0, 0, 0, 1],
-                    "metallicFactor": 0,
-                    "roughnessFactor": 1,
-                ],
-                "emissiveFactor": .numbers([factor.x, factor.y, factor.z]),
-                "emissiveTexture": ["index": 0],
-            ]],
+            "materials": [.object(material)],
             "textures": [["source": 0]],
             "images": [["uri": .string("data:image/png;base64,\(png.base64EncodedString())")]],
             "buffers": [[

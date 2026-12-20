@@ -289,7 +289,8 @@ extension Material {
                 guard material.emissiveColor.texture == nil else {
                     return SIMD4<Float>(SIMD3(repeating: material.emissiveIntensity), 1)
                 }
-                return outputColorSpace.components(of: material.emissiveColor.color)
+                let color = outputColorSpace.components(of: material.emissiveColor.color)
+                return SIMD4(SIMD3(color.x, color.y, color.z) * material.emissiveIntensity, color.w)
             // MToon-only colors have no meaning on the PBR fallback material.
             case .shadeColor, .matcapColor, .rimColor, .outlineColor:
                 return SIMD4<Float>(1, 1, 1, 1)
@@ -308,14 +309,14 @@ extension Material {
     }
 
     /// - Parameter color: In `outputColorSpace`, as `currentColor(for:in:)` reads it.
-    func settingColor(_ color: VRMColor,
+    func settingColor(_ color: SIMD4<Float>,
                       for type: VRM1.Expressions.Expression.MaterialColorBind.MaterialColorType,
                       in outputColorSpace: GLTFOutputColorSpace) -> Material {
         switch self {
         case var material as UnlitMaterial:
             switch type {
             case .color:
-                material.color.tint = color
+                material.color.tint = outputColorSpace.color(color)
             case .emissionColor, .shadeColor, .matcapColor, .rimColor, .outlineColor:
                 break
             }
@@ -323,15 +324,15 @@ extension Material {
         case var material as PhysicallyBasedMaterial:
             switch type {
             case .color:
-                material.baseColor.tint = color
+                material.baseColor.tint = outputColorSpace.color(color)
             case .emissionColor:
                 // The texture already carries the hue the material loaded with, so only
                 // the brightness of a new color reaches a textured emission.
+                let emission = SIMD3(color.x, color.y, color.z)
                 if material.emissiveColor.texture == nil {
-                    material.emissiveColor.color = color
+                    material.setUntexturedEmission(emission, in: outputColorSpace)
                 } else {
-                    let components = outputColorSpace.components(of: color)
-                    material.emissiveIntensity = max(components.x, components.y, components.z)
+                    material.emissiveIntensity = emission.max()
                 }
             case .shadeColor, .matcapColor, .rimColor, .outlineColor:
                 break
@@ -342,5 +343,15 @@ extension Material {
         }
     }
 
+}
+
+@available(iOS 18.0, macOS 15.0, visionOS 2.0, *)
+extension PhysicallyBasedMaterial {
+    /// A color holds no channel above 1, so what `emission` has beyond that goes into the intensity.
+    mutating func setUntexturedEmission(_ emission: SIMD3<Float>, in outputColorSpace: GLTFOutputColorSpace) {
+        let intensity = max(emission.max(), 1)
+        emissiveColor.color = outputColorSpace.color(SIMD4(emission / intensity, 1))
+        emissiveIntensity = intensity
+    }
 }
 #endif

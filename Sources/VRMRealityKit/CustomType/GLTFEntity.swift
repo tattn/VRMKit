@@ -632,10 +632,9 @@ public class GLTFEntity: Entity {
     func applyMaterialColor(_ color: SIMD4<Float>,
                             type: VRM1.Expressions.Expression.MaterialColorBind.MaterialColorType,
                             materialIndex: Int) {
-        let vrmColor = outputColorSpace.color(color)
         applyMaterialValue(ofMaterial: materialIndex,
                            toState: { $0.setColor(color, for: type) },
-                           toMaterial: { $0.settingColor(vrmColor, for: type, in: outputColorSpace) })
+                           toMaterial: { $0.settingColor(color, for: type, in: outputColorSpace) })
     }
 
     /// Writes through the runtime state when `toState` claims the value, else onto the

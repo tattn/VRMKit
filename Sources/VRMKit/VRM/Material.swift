@@ -18,6 +18,16 @@ extension GLTF {
         public let emissiveTexture: TextureInfo?
         let _emissiveFactor: SIMD3<Float>?
         public var emissiveFactor: SIMD3<Float> { _emissiveFactor ?? .zero }
+        /// `KHR_materials_emissive_strength`, which is above 1 for a material brighter than
+        /// its factor can say. A missing or negative one reads as the extension's default.
+        public var emissiveStrength: Float {
+            let emission = extensions?.raw.object(GLTFExtension.materialsEmissiveStrength.rawValue)
+            guard let strength = emission?.float("emissiveStrength"), strength >= 0 else { return 1 }
+            return strength
+        }
+        /// The linear light the material gives off before its texture: ``emissiveFactor``
+        /// scaled by ``emissiveStrength``.
+        public var emission: SIMD3<Float> { emissiveFactor * emissiveStrength }
         let _alphaMode: AlphaMode?
         public var alphaMode: AlphaMode { return _alphaMode ?? .OPAQUE }
         let _alphaCutoff: Float?

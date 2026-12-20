@@ -26,6 +26,20 @@ struct GLTFMaterialTests {
         #expect(material.pbrMetallicRoughness?.baseColorFactor == SIMD4<Float>(repeating: 1))
     }
 
+    /// The strength scales the factor past 1, and one the extension does not allow is its default.
+    @Test(arguments: [
+        ("{}", Float(1)), (#"{"emissiveStrength": 0}"#, 0), (#"{"emissiveStrength": 4}"#, 4),
+        (#"{"emissiveStrength": -1}"#, 1), (#"{"emissiveStrength": true}"#, 1),
+    ])
+    func testEmissionIsTheFactorTimesTheStrength(_ strength: String, expected: Float) throws {
+        let material = try decode(
+            #"{"emissiveFactor": [1, 0.5, 0], "extensions": {"KHR_materials_emissive_strength": \#(strength)}}"#
+        )
+
+        #expect(material.emissiveStrength == expected)
+        #expect(material.emission == SIMD3<Float>(1, 0.5, 0) * expected)
+    }
+
     private func decode(_ json: String) throws -> GLTF.Material {
         try JSONDecoder().decode(GLTF.Material.self, from: Data(json.utf8))
     }

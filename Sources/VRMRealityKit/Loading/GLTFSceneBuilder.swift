@@ -579,15 +579,15 @@ final class GLTFSceneBuilder {
         return material
     }
 
-    /// glTF emits `emissiveFactor` times `emissiveTexture`. RealityKit shows the brighter
+    /// glTF emits ``GLTF/Material/emission`` times `emissiveTexture`. RealityKit shows the brighter
     /// of the emissive color and texture instead of their product, so with a texture the
     /// factor's brightest channel goes into `emissiveIntensity`, which scales the texture,
     /// and its hue is baked into the texture.
     private func applyEmission(of gltfMaterial: GLTF.Material, to material: inout PhysicallyBasedMaterial) throws {
-        let factor = gltfMaterial.emissiveFactor
+        let factor = gltfMaterial.emission
         guard let texture = gltfMaterial.emissiveTexture else {
             if factor != .zero {
-                material.emissiveColor = .init(color: resources.outputColorSpace.color(SIMD4<Float>(factor, 1)))
+                material.setUntexturedEmission(factor, in: resources.outputColorSpace)
             }
             return
         }
@@ -753,7 +753,7 @@ final class GLTFSceneBuilder {
                 work[image]?.bakes.insert(.occlusionStrength(occlusion.strength))
             }
             if let emissive = material.emissiveTexture, (try? drawsUnlit(withMaterialIndex: materialIndex)) == false,
-               case let tint = Self.emissiveIntensityAndTint(of: material.emissiveFactor).tint, tint != .one,
+               case let tint = Self.emissiveIntensityAndTint(of: material.emission).tint, tint != .one,
                let image = item(forTextureIndex: emissive.index) {
                 work[image]?.bakes.insert(.emissiveTint(tint))
             }
@@ -822,7 +822,7 @@ final class GLTFSceneBuilder {
             if let base = material.pbrMetallicRoughness?.baseColorTexture { request(base.index, .color) }
             // Scaled normals, weakened occlusion and tinted emission are baked into their own images first.
             if let emissive = material.emissiveTexture,
-               Self.emissiveIntensityAndTint(of: material.emissiveFactor).tint == .one {
+               Self.emissiveIntensityAndTint(of: material.emission).tint == .one {
                 request(emissive.index, .color)
             }
             if let normal = material.normalTexture, normal.scale == 1 { request(normal.index, .normal) }

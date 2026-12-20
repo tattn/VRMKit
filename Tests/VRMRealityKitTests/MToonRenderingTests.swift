@@ -646,7 +646,8 @@ struct MToonRenderingTests {
     func testFallbackShadeAndOutlineColorBindsDoNotOverwriteBaseColor() throws {
         guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *) else { return }
         let baseColor = VRMColor(red: 0.1, green: 0.2, blue: 0.3, alpha: 1)
-        let boundColor = VRMColor(red: 0.8, green: 0.7, blue: 0.6, alpha: 1)
+        let boundColor = SIMD4<Float>(0.8, 0.7, 0.6, 1)
+        let boundTint = GLTFOutputColorSpace.displayP3.color(boundColor)
 
         var pbr = PhysicallyBasedMaterial()
         pbr.baseColor.tint = baseColor
@@ -656,7 +657,7 @@ struct MToonRenderingTests {
 
         #expect(shadeUpdatedPBR.baseColor.tint.isApproximatelyEqual(to: baseColor))
         #expect(outlineUpdatedPBR.baseColor.tint.isApproximatelyEqual(to: baseColor))
-        #expect(colorUpdatedPBR.baseColor.tint.isApproximatelyEqual(to: boundColor))
+        #expect(colorUpdatedPBR.baseColor.tint.isApproximatelyEqual(to: boundTint))
         #expect(pbr.currentColor(for: .shadeColor, in: .displayP3).isApproximatelyEqual(to: SIMD4<Float>(1, 1, 1, 1)))
         #expect(pbr.currentColor(for: .outlineColor, in: .displayP3).isApproximatelyEqual(to: SIMD4<Float>(1, 1, 1, 1)))
 
@@ -671,7 +672,15 @@ struct MToonRenderingTests {
             #expect(emissivePBR.currentColor(for: type, in: .displayP3).isApproximatelyEqual(to: SIMD4<Float>(1, 1, 1, 1)))
         }
         let emissionUpdatedPBR = try #require(emissivePBR.settingColor(boundColor, for: .emissionColor, in: .displayP3) as? PhysicallyBasedMaterial)
-        #expect(emissionUpdatedPBR.emissiveColor.color.isApproximatelyEqual(to: boundColor))
+        #expect(emissionUpdatedPBR.emissiveColor.color.isApproximatelyEqual(to: boundTint))
+
+        // A color holds no channel above 1, so a brighter emission keeps its hue and goes into the intensity.
+        let brightColor = SIMD4<Float>(3, 1.5, 0.75, 1)
+        let brightPBR = try #require(emissivePBR.settingColor(brightColor, for: .emissionColor, in: .displayP3) as? PhysicallyBasedMaterial)
+        #expect(brightPBR.emissiveIntensity == 3)
+        #expect(brightPBR.currentColor(for: .emissionColor, in: .displayP3).isApproximatelyEqual(to: brightColor))
+        let dimmedPBR = try #require(brightPBR.settingColor(boundColor, for: .emissionColor, in: .displayP3) as? PhysicallyBasedMaterial)
+        #expect(dimmedPBR.currentColor(for: .emissionColor, in: .displayP3).isApproximatelyEqual(to: boundColor))
 
         // A textured emission's hue lives in its texture, so a bound color reaches it as a brightness.
         let png = try OffscreenRenderer.makeTexturePNG(size: 1) { _, _ in SIMD3(255, 255, 255) }
@@ -689,7 +698,7 @@ struct MToonRenderingTests {
         let colorUpdatedUnlit = try #require(unlit.settingColor(boundColor, for: .color, in: .displayP3) as? UnlitMaterial)
 
         #expect(shadeUpdatedUnlit.color.tint.isApproximatelyEqual(to: baseColor))
-        #expect(colorUpdatedUnlit.color.tint.isApproximatelyEqual(to: boundColor))
+        #expect(colorUpdatedUnlit.color.tint.isApproximatelyEqual(to: boundTint))
         #expect(unlit.currentColor(for: .shadeColor, in: .displayP3).isApproximatelyEqual(to: SIMD4<Float>(1, 1, 1, 1)))
     }
 
