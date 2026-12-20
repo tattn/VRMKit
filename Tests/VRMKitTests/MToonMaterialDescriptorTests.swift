@@ -109,6 +109,33 @@ struct MToonMaterialDescriptorTests {
         #expect(descriptor.shadingToonyFactor.isApproximatelyEqual(to: 0.95))
     }
 
+    @Test(arguments: [
+        ("0", Float(0)), ("0.5", 0.5), ("2", 2),
+        ("-1", 1), ("true", 1), ("1e100", 1)
+    ])
+    func testMToonAppliesEmissiveStrength(_ strength: String, expected: Float) throws {
+        let source = try material(#"""
+            {
+              "emissiveFactor": [1, 0.5, 0.25],
+              "extensions": {
+                "VRMC_materials_mtoon": { "specVersion": "1.0" },
+                "KHR_materials_emissive_strength": { "emissiveStrength": \#(strength) }
+              }
+            }
+            """#)
+        let descriptor = try #require(MToonMaterialDescriptor(material: source, materialProperty: nil))
+        let factor = SIMD3<Float>(1, 0.5, 0.25)
+        #expect(source.emissiveFactor == factor)
+        #expect(descriptor.emissiveFactor == factor * expected)
+    }
+
+    @Test(arguments: ["{}", #"{"KHR_materials_emissive_strength": {}}"#])
+    func testStandardConversionDefaultsMissingEmissiveStrengthToOne(_ extensions: String) throws {
+        let source = try material(#"{"emissiveFactor": [1, 0.5, 0.25], "extensions": \#(extensions)}"#)
+        let descriptor = StandardMToonConverter.convert(material: source, style: .defaultStyle)
+        #expect(descriptor.emissiveFactor == SIMD3<Float>(1, 0.5, 0.25))
+    }
+
     @Test
     func testVRM1OutOfRangeTextureTransformNumbersFallBackToDefaults() throws {
         let descriptor = try #require(MToonMaterialDescriptor(

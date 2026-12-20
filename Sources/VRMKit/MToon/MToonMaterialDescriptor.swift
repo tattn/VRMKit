@@ -146,7 +146,7 @@ package extension MToonMaterialDescriptor {
         init(_ material: GLTF.Material) {
             let pbr = material.pbrMetallicRoughness
             baseColorFactor = (pbr?.baseColorFactor).map(SIMD4<Float>.init) ?? SIMD4<Float>(1, 1, 1, 1)
-            emissiveFactor = material.emissiveFactor
+            emissiveFactor = material.emissiveFactor * material.emissiveStrength
             alphaMode = material.alphaMode
             alphaCutoff = material.alphaCutoff
             cullMode = material.doubleSided ? .none : .back
@@ -285,5 +285,13 @@ package extension MToonMaterialDescriptor {
 
     private static func rgb(_ color: SIMD4<Float>) -> JSONValue {
         .numbers([color.x, color.y, color.z].map { $0.clamped(to: 0...1) })
+    }
+}
+
+private extension GLTF.Material {
+    var emissiveStrength: Float {
+        let emission = extensions?.raw.object(GLTFExtension.materialsEmissiveStrength.rawValue)
+        guard let strength = emission?.float("emissiveStrength"), strength >= 0 else { return 1 }
+        return strength
     }
 }
