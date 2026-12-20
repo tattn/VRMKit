@@ -146,7 +146,9 @@ package extension MToonMaterialDescriptor {
         init(_ material: GLTF.Material) {
             let pbr = material.pbrMetallicRoughness
             baseColorFactor = (pbr?.baseColorFactor).map(SIMD4<Float>.init) ?? SIMD4<Float>(1, 1, 1, 1)
-            emissiveFactor = material.emissiveFactor
+            let emission = material.extensions?[GLTFExtension.materialsEmissiveStrength.rawValue]
+            let strength = emission?.objectValue?["emissiveStrength"]?.floatValue ?? 1
+            emissiveFactor = material.emissiveFactor * (strength >= 0 ? strength : 1)
             alphaMode = material.alphaMode
             alphaCutoff = material.alphaCutoff
             cullMode = material.doubleSided ? .none : .back
