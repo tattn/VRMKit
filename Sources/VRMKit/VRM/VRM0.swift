@@ -90,20 +90,19 @@ public extension VRM0 {
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            title = try container.decodeIfPresent(String.self, forKey: .title)
-            author = try container.decodeIfPresent(String.self, forKey: .author)
-            contactInformation = try container.decodeIfPresent(String.self, forKey: .contactInformation)
-            reference = try container.decodeIfPresent(String.self, forKey: .reference)
-            // A texture that is no index leaves the model without a thumbnail rather than failing the load.
-            texture = try? container.decodeIfPresent(Int.self, forKey: .texture)
-            version = try container.decodeIfPresent(String.self, forKey: .version)
-            allowedUserName = try container.decodeIfPresent(String.self, forKey: .allowedUserName)
-            violentUsage = try container.decodeIfPresent(String.self, forKey: .violentUsage)
-            sexualUsage = try container.decodeIfPresent(String.self, forKey: .sexualUsage)
-            commercialUsage = try container.decodeIfPresent(String.self, forKey: .commercialUsage)
-            otherPermissionUrl = try container.decodeIfPresent(String.self, forKey: .otherPermissionUrl)
-            licenseName = try container.decodeIfPresent(String.self, forKey: .licenseName)
-            otherLicenseUrl = try container.decodeIfPresent(String.self, forKey: .otherLicenseUrl)
+            title = container.valueIfReadable(String.self, forKey: .title)
+            author = container.valueIfReadable(String.self, forKey: .author)
+            contactInformation = container.valueIfReadable(String.self, forKey: .contactInformation)
+            reference = container.valueIfReadable(String.self, forKey: .reference)
+            texture = container.valueIfReadable(Int.self, forKey: .texture)
+            version = container.valueIfReadable(String.self, forKey: .version)
+            allowedUserName = container.valueIfReadable(String.self, forKey: .allowedUserName)
+            violentUsage = container.valueIfReadable(String.self, forKey: .violentUsage)
+            sexualUsage = container.valueIfReadable(String.self, forKey: .sexualUsage)
+            commercialUsage = container.valueIfReadable(String.self, forKey: .commercialUsage)
+            otherPermissionUrl = container.valueIfReadable(String.self, forKey: .otherPermissionUrl)
+            licenseName = container.valueIfReadable(String.self, forKey: .licenseName)
+            otherLicenseUrl = container.valueIfReadable(String.self, forKey: .otherLicenseUrl)
         }
     }
 

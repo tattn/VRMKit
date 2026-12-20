@@ -153,6 +153,22 @@ struct VRM0Tests {
         #expect(loaded.meta.violentUsage == vrm.meta.violentUsage)
     }
 
+    /// Tools write a version that is a number, which reads as the model not stating one,
+    /// while the rest still loads.
+    @Test
+    func testMetaReadsAValueItCannotReadAsUnstated() throws {
+        let meta = try JSONValue(parsing: Data("""
+            {"title": "avatar", "version": 1.0, "author": ["someone"], "allowedUserName": "Everyone",
+             "licenseName": "CC0"}
+            """.utf8)).decode(VRM0.Meta.self)
+
+        #expect(meta.title == "avatar")
+        #expect(meta.version == nil)
+        #expect(meta.author == nil)
+        #expect(meta.allowedUserName == "Everyone")
+        #expect(meta.licenseName == "CC0")
+    }
+
     /// An annotation without its mesh annotates nothing, and the rest still load.
     @Test
     func testFirstPersonSkipsAnAnnotationWithoutAMesh() throws {
