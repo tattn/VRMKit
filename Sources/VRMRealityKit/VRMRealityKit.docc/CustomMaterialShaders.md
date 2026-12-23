@@ -85,6 +85,8 @@ entity.setPassEnabled(true, named: "highlight", forMaterials: selection)
 entity.setPassEnabled(false, named: MToonShader.outlinePassName)
 ```
 
+A pass draws before its material. Set ``GLTFShadedMaterial/Pass/drawsAfterMaterial`` on one that lies behind a blended material writing depth, as an outline does, or it shows through the material.
+
 A pass whose geometry modifier moves vertices outside the mesh's bounds also sets ``GLTFShadedMaterial/Pass/applyBoundsBudget``, or RealityKit culls it by the bounds it has outgrown.
 
 ### Order blended materials

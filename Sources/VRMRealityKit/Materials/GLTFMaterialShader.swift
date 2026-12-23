@@ -49,6 +49,11 @@ public struct GLTFShadedMaterial {
         /// A disabled pass issues no draw call, though its entity and runtime bindings
         /// are still built and updated.
         public var isInitiallyEnabled: Bool
+        /// Draws the pass right after its material rather than before it, when the material has
+        /// a ``GLTFShadedMaterial/renderQueue``. A pass lying behind a blended material that
+        /// writes depth, such as its outline, would show through it when drawn first. The model
+        /// entity such passes share has the queue appended to its name.
+        public var drawsAfterMaterial = false
         /// Set by a pass whose geometry modifier pushes vertices outside the
         /// mesh's bounding box, which RealityKit culls by. The loader widens that
         /// box by a budget it hands here, and the modifier has to stay within it.
@@ -64,7 +69,8 @@ public struct GLTFShadedMaterial {
     }
 
     public var material: any Material
-    /// Extra passes, added to the scene before the main model entity.
+    /// Extra passes, added to the scene before the main model entity. See
+    /// ``Pass/drawsAfterMaterial`` for the ones a blended material hides.
     public var additionalPasses: [Pass]
     /// Where a blended material draws among the blended materials of its mesh, on
     /// Unity's render-queue scale where lower draws first; nil for a non-blended

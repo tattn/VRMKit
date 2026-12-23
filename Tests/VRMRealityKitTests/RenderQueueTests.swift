@@ -124,6 +124,43 @@ struct RenderQueueTests {
         }
     }
 
+    /// A blended material that writes depth is outlined from an entity of its own, sorted
+    /// right after the material, and shown and hidden with the rest of the pass.
+    @Test
+    func testOutlineOfABlendedMaterialWritingDepthDrawsRightAfterIt() async throws {
+        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *), TestSupport.isMToonRenderingAvailable else { return }
+        let hair = 0
+        let modified = try TestSupport.modifiedSeedSanData(name: "outline-after") { json in
+            var materials = json.objects("materials")
+            materials[hair]["alphaMode"] = "BLEND"
+            var extensions = materials[hair].object("extensions") ?? [:]
+            var mtoon = extensions.object("VRMC_materials_mtoon") ?? [:]
+            mtoon["transparentWithZWrite"] = true
+            extensions["VRMC_materials_mtoon"] = .object(mtoon)
+            materials[hair]["extensions"] = .object(extensions)
+            json["materials"] = .objects(materials)
+        }
+        let entity = try await VRMEntityLoader(withData: modified).loadEntity()
+        let drawingHair = entity.modelEntitiesInHierarchy.filter {
+            $0.components[GLTFMaterialSlotsComponent.self]?.materialIndices.contains(hair) == true
+        }
+        let outlines = drawingHair.filter { $0.components.has(GLTFMaterialPassComponent.self) }
+        #expect(!outlines.isEmpty)
+        for outline in outlines {
+            #expect(outline.components[GLTFMaterialSlotsComponent.self]?.materialIndices == [hair])
+            let material = try #require(drawingHair.first {
+                $0.parent === outline.parent && !$0.components.has(GLTFMaterialPassComponent.self)
+            })
+            let materialSort = try #require(material.components[ModelSortGroupComponent.self])
+            let outlineSort = try #require(outline.components[ModelSortGroupComponent.self])
+            #expect(outlineSort.group == materialSort.group)
+            #expect(outlineSort.order == materialSort.order + 1)
+        }
+
+        entity.setPassEnabled(false, named: MToonShader.outlinePassName)
+        #expect(outlines.allSatisfy { !$0.isEnabled })
+    }
+
     /// The model entities drawing Seed-san's `head` mesh, the siblings of the one
     /// drawing its blended eye, passes aside.
     @available(iOS 18.0, macOS 15.0, visionOS 2.0, *)

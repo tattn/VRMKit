@@ -64,7 +64,7 @@ final class GLTFSceneBuilder {
     private var standardMaterialCache: [Int: Material] = [:]
     /// The sort group the blended parts of the whole model draw in, by render queue.
     private let renderQueueSortGroup = ModelSortGroup()
-    private var cachedModelRenderQueueCount: Int?
+    private var cachedModelKeepsQueueOrder: Bool?
 
     /// One mesh a node draws, which a build making no render resources leaves for later.
     struct DeferredMesh {
@@ -311,7 +311,8 @@ final class GLTFSceneBuilder {
         let skinIndex = mesh.skinIndex
 
         // Each distinct pass of the mesh's materials becomes one sibling model entity
-        // drawing every slot whose material has the pass, in first-appearance order.
+        // drawing every slot whose material has the pass, in first-appearance order. The ones
+        // drawn after a blended material get an entity per render queue instead.
         var passNames: [String] = []
         for primitive in primitives {
             for pass in primitive.shaded.additionalPasses where !passNames.contains(pass.name) {
@@ -319,52 +320,67 @@ final class GLTFSceneBuilder {
             }
         }
         for name in passNames {
-            var drawing: [SlotDrawing] = []
-            var passes: [GLTFShadedMaterial.Pass] = []
-            for (slot, primitive) in primitives.enumerated() {
-                guard let pass = primitive.shaded.additionalPasses.first(where: { $0.name == name }) else { continue }
-                drawing.append(SlotDrawing(slot: slot, material: pass.material, isInitiallyVisible: pass.isInitiallyEnabled))
-                passes.append(pass)
+            let drawn = primitives.enumerated().compactMap { slot, primitive in
+                primitive.shaded.additionalPasses.first { $0.name == name }.map {
+                    (slot: slot, pass: $0, queue: $0.drawsAfterMaterial ? primitive.shaded.renderQueue : nil)
+                }
             }
-            let passEntity = makeModelEntity(name: "\(meshEntity.name)_\(name)",
-                                             source: source,
-                                             primitives: primitives,
-                                             drawing: drawing,
-                                             skinIndex: skinIndex)
-            passEntity.components.set(GLTFMaterialPassComponent(name: name))
-            grantBoundsBudget(to: passEntity, passes: passes)
-            // The passes go on before the main model entity, keeping their draw order.
-            meshEntity.addChild(passEntity)
+            for (queue, drawn) in Self.groupedByQueue(drawn, queue: \.queue) {
+                let passEntity = makeModelEntity(name: Self.entityName("\(meshEntity.name)_\(name)", queue: queue),
+                                                 source: source,
+                                                 primitives: primitives,
+                                                 drawing: drawn.map {
+                                                     SlotDrawing(slot: $0.slot, material: $0.pass.material,
+                                                                 isInitiallyVisible: $0.pass.isInitiallyEnabled)
+                                                 },
+                                                 skinIndex: skinIndex)
+                passEntity.components.set(GLTFMaterialPassComponent(name: name))
+                if let queue { sort(passEntity, inQueue: queue, afterMaterials: true) }
+                grantBoundsBudget(to: passEntity, passes: drawn.map(\.pass))
+                // The passes go on before the main model entity, keeping their draw order.
+                meshEntity.addChild(passEntity)
+            }
         }
 
         // RealityKit sorts blended parts back to front by their bounds, which flips parts an
         // author stacked on purpose, such as an eye highlight over its iris, once the view
-        // tilts. When the materials ask for several render queues, the parts draw from one
-        // entity per queue in a model-wide sort group that keeps the queue order.
-        let renderQueues = Set(primitives.compactMap(\.shaded.renderQueue)).sorted()
-        var groups: [(queue: Int?, slots: [Int])] = [(nil, Array(primitives.indices))]
-        var sortGroup: ModelSortGroup?
-        if !renderQueues.isEmpty, try modelRenderQueueCount() > 1 {
-            groups = (renderQueues.map(Optional.some) + [nil]).map { queue in
-                (queue, primitives.indices.filter { primitives[$0].shaded.renderQueue == queue })
-            }
-            sortGroup = renderQueueSortGroup
-        }
-        for (queue, slots) in groups where !slots.isEmpty {
+        // tilts. When the materials ask for a draw order, the parts draw from one entity per
+        // queue in a model-wide sort group that keeps it.
+        let keepsQueueOrder = try modelKeepsQueueOrder()
+        for (queue, slots) in Self.groupedByQueue(Array(primitives.indices), queue: {
+            keepsQueueOrder ? primitives[$0].shaded.renderQueue : nil
+        }) {
             let modelEntity = makeModelEntity(
-                name: "\(meshEntity.name)_model\(queue.map { "_\($0)" } ?? "")",
+                name: Self.entityName("\(meshEntity.name)_model", queue: queue),
                 source: source,
                 primitives: primitives,
                 drawing: slots.map {
                     SlotDrawing(slot: $0, material: primitives[$0].shaded.material, isInitiallyVisible: true)
                 },
                 skinIndex: skinIndex)
-            if let queue, let sortGroup {
-                modelEntity.components.set(ModelSortGroupComponent(group: sortGroup, order: Int32(queue)))
-            }
+            if let queue { sort(modelEntity, inQueue: queue, afterMaterials: false) }
             meshEntity.addChild(modelEntity)
         }
         return meshEntity
+    }
+
+    /// `elements` split by render queue, the lowest first and the ones without a queue last.
+    private static func groupedByQueue<Element>(_ elements: [Element],
+                                                queue: (Element) -> Int?) -> [(queue: Int?, elements: [Element])] {
+        Dictionary(grouping: elements, by: queue)
+            .sorted { ($0.key ?? .max) < ($1.key ?? .max) }
+            .map { (queue: $0.key, elements: $0.value) }
+    }
+
+    private static func entityName(_ name: String, queue: Int?) -> String {
+        queue.map { "\(name)_\($0)" } ?? name
+    }
+
+    /// Draws `modelEntity` at the place of `queue` among the blended parts of the whole model.
+    private func sort(_ modelEntity: ModelEntity, inQueue queue: Int, afterMaterials: Bool) {
+        // Every queue takes two places, its materials and the passes drawn after them.
+        let order = Int32(queue * 2 + (afterMaterials ? 1 : 0))
+        modelEntity.components.set(ModelSortGroupComponent(group: renderQueueSortGroup, order: order))
     }
 
     private struct SlotMaterial {
@@ -680,12 +696,16 @@ final class GLTFSceneBuilder {
         (try? shadedMaterial(withMaterialIndex: index))?.makeAnimatableState?()
     }
 
-    private func modelRenderQueueCount() throws -> Int {
-        if let cachedModelRenderQueueCount { return cachedModelRenderQueueCount }
-        let queues = try drawnMaterialIndices().compactMap { try shadedMaterial(withMaterialIndex: $0).renderQueue }
-        let count = Set(queues).count
-        cachedModelRenderQueueCount = count
-        return count
+    /// Whether the blended parts of the model draw in the order of their render queues, which
+    /// takes several queues or a pass that draws after its material.
+    private func modelKeepsQueueOrder() throws -> Bool {
+        if let cachedModelKeepsQueueOrder { return cachedModelKeepsQueueOrder }
+        let blended = try drawnMaterialIndices().map { try shadedMaterial(withMaterialIndex: $0) }
+            .filter { $0.renderQueue != nil }
+        let keepsQueueOrder = Set(blended.map(\.renderQueue)).count > 1
+            || blended.contains { $0.additionalPasses.contains(where: \.drawsAfterMaterial) }
+        cachedModelKeepsQueueOrder = keepsQueueOrder
+        return keepsQueueOrder
     }
 
     func drawnMaterialIndices() throws -> Set<Int> {

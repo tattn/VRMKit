@@ -124,6 +124,7 @@ public final class MToonShader: GLTFMaterialShader {
         if descriptor.hasOutline {
             var pass = GLTFShadedMaterial.Pass(material: try customMToonOutlineMaterial(state, context: context),
                                                name: Self.outlinePassName)
+            pass.drawsAfterMaterial = descriptor.transparentWithZWrite
             pass.applyBoundsBudget = Self.applyingOutlineBudget
             shaded.additionalPasses = [pass]
         }

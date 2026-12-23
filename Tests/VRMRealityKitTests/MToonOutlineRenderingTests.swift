@@ -209,6 +209,55 @@ struct MToonOutlineRenderingTests {
                 "saturated band measured \(saturated)px, then \(saturatedAtDoubleScale)px at twice the scale")
     }
 
+    /// The hull lies behind the surface it outlines, so a blended surface that writes depth
+    /// hides it, and only the band around the silhouette is drawn.
+    @Test
+    func testOutlineStaysHiddenBehindABlendedSurfaceWritingDepth() async throws {
+        guard #available(iOS 18.0, macOS 15.0, visionOS 2.0, *), OffscreenRenderer.isAvailable,
+              TestSupport.isMToonRenderingAvailable else { return }
+        let data = try GLTFSampleAsset.animatedMorphCube.rewritingJSON { json in
+            var materials = json.objects("materials")
+            materials[0] = [
+                "alphaMode": "BLEND",
+                "pbrMetallicRoughness": ["baseColorFactor": [0, 1, 0, 0.5]],
+                "extensions": ["VRMC_materials_mtoon": [
+                    "specVersion": "1.0",
+                    "transparentWithZWrite": true,
+                    "shadeColorFactor": [0, 1, 0],
+                    "outlineWidthMode": "worldCoordinates",
+                    "outlineWidthFactor": .double(Double(Self.width)),
+                    "outlineColorFactor": [1, 0, 0],
+                    "outlineLightingMixFactor": 0
+                ]]
+            ]
+            // A second blended material at a queue of its own, above the frame and nearer the
+            // camera, so that sorting by distance alone would draw the outline first.
+            materials.append(["alphaMode": "BLEND"])
+            json["materials"] = .objects(materials)
+            json["extensionsUsed"] = ["VRMC_materials_mtoon"]
+            var meshes = json.objects("meshes")
+            var primitives = meshes[0].objects("primitives")
+            primitives[0]["material"] = .int(materials.count - 1)
+            meshes.append(["primitives": .objects(primitives)])
+            json["meshes"] = .objects(meshes)
+            var nodes = json.objects("nodes")
+            nodes.append(["mesh": .int(meshes.count - 1), "translation": [-4, 4, 4]])
+            json["nodes"] = .objects(nodes)
+            json["scenes"] = [["nodes": [0, .int(nodes.count - 1)]]]
+        }
+        let root = Entity()
+        root.addChild(try await GLTFEntityLoader(withData: data).loadEntity())
+        root.scale = SIMD3<Float>(repeating: Self.cubeScale)
+        root.orientation = simd_quatf(angle: .pi / 4, axis: SIMD3<Float>(0, 1, 0))
+
+        let row = try OffscreenRenderer.render(root, size: Self.size)[Self.size / 2]
+        let band = try #require(row.first(where: isDrawn))
+        #expect(band.x > band.y, "no outline to hide, the silhouette measured \(band)")
+        let surface = row[(Self.size / 2 - 16)..<(Self.size / 2 + 16)]
+        #expect(surface.allSatisfy { $0.y > 8 }, "no surface to look through")
+        #expect(surface.allSatisfy { $0.x <= 8 }, "the outline shows through the surface")
+    }
+
 #if !os(visionOS)
     /// The parameter rows are written into the texture the materials already
     /// sample, so a flush past the first rewrites no material, and what is drawn
