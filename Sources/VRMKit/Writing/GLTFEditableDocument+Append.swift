@@ -10,6 +10,9 @@ extension GLTFEditableDocument {
     ///
     /// Only what the scene draws is copied and nothing in the target moves, so the target's
     /// VRM extensions stay valid. The source's own VRM extensions are not copied.
+    ///
+    /// - Throws: when the source is a VRM 0.x model, whose materials are described outside
+    ///   the materials themselves, or carries an extension this cannot rebase.
     @discardableResult
     public mutating func append(_ source: GLTFDocument,
                        under parentNode: GLTFNodeIndex,

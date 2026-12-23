@@ -48,6 +48,8 @@ For SceneKit rendering, use [0.10.0](https://github.com/tattn/VRMKit/releases/ta
 
 # Usage
 
+These examples cover the basics. The doc comments describe the full API.
+
 ## Load VRM
 
 ```swift
@@ -93,29 +95,6 @@ struct ContentView: View {
 
 The model updates every frame automatically. To drive the timing yourself, set `isAutomaticUpdateEnabled = false` and call `update(deltaTime:)`.
 
-Code that poses the model every frame, such as tracking or IK, runs inside that update at a fixed point:
-
-```swift
-model.setUpdateHandler({ deltaTime in
-    // after the animations, before the constraints and spring bones read the pose
-}, at: .afterAnimation)
-```
-
-```swift
-model.instance?.springBoneConfiguration.externalForce = SIMD3<Float>(1, 0, 0) // wind
-model.instance?.resetSpringBones() // after teleporting the model
-```
-
-An app drawing the model with its own renderer passes `renderResources: .onDemand` to the loader, which skips the RealityKit textures, materials and meshes until `buildRenderResources()`.
-
-An app that loads an edited model again and again, such as an avatar editor, keeps the last loader and passes it to the next one, which then decodes and uploads only the images that changed:
-
-```swift
-let loader = VRMEntityLoader(vrm: editedVRM)
-await loader.reuseTextures(from: previousLoader)
-let entity = try await loader.loadEntity()
-```
-
 ## Expressions / blend shapes
 
 <img src="https://github.com/tattn/VRMKit/raw/main/.github/alicia_joy.png" width="100px" alt="joy" /><img src="https://github.com/tattn/VRMKit/raw/main/.github/alicia_angry.png" width="100px" alt="angry" /><img src="https://github.com/tattn/VRMKit/raw/main/.github/alicia_><.png" width="100px" alt="><" />
@@ -130,17 +109,7 @@ for expression in instance.availableExpressions {
 }
 ```
 
-For per-frame face tracking, look each key up once and set the weights by handle. Expressions left unset keep their weights:
-
-```swift
-let jawOpen = instance.expressionHandle(for: .custom("jawOpen"))
-var weights = instance.makeExpressionWeights()
-// every frame
-if let jawOpen { weights[jawOpen] = trackedJawOpen }
-instance.setExpressions(weights)
-```
-
-VRM 0.x and 1.0 share this API: a 0.x blend shape group such as `joy` is set as `.happy`, and `ExpressionPreset.vrm0PresetName` spells it back the 0.x way.
+VRM 0.x and 1.0 share this API: a 0.x blend shape group such as `joy` is set as `.happy`.
 
 ## Look at
 
@@ -158,12 +127,6 @@ The eyes follow the target as it or the model moves, turning eye bones or weighi
 instance.firstPersonRenderMode = .firstPerson // a camera at the model's own eyes, as in VR
 ```
 
-The model then hides what VRM's first-person settings hide from its own eyes, such as the head of a mesh annotated `auto`. An app that only shows the model from outside can skip preparing that:
-
-```swift
-let loader = try VRMEntityLoader(named: "model.vrm", preparesFirstPerson: false)
-```
-
 ## Bone animation
 
 <img src="https://github.com/tattn/VRMKit/raw/main/.github/alicia_humanoid.png" width="200px" alt="Humanoid" />
@@ -175,11 +138,9 @@ if let pose = model.pose, let neck = model.instance?.node(for: .neck) {
 }
 ```
 
-The model's pose (`GLTFEntity.pose`) is what animation, constraints, spring bones and skinning read and write; the node entities are a copy of it. Writing a bone's entity also works: the next update, or `invalidateSkinPose()`, reads it back. Set `nodeEntitySynchronization` to `.nodes(...)` to keep only the bones you read or attach things to up to date, which saves most of the cost of posing a model.
-
 ## VRM animation (.vrma)
 
-A `.vrma` file retargets onto any loaded model, VRM 1.0 and 0.x alike. It drives humanoid bone rotations, the hips motion scaled to the model's size, expressions, and the gaze through `lookAtTarget`. When the model lacks an optional bone such as `upperChest`, the bones that stand in for it take its rotation.
+A `.vrma` file retargets onto any loaded model, VRM 1.0 and 0.x alike. It drives humanoid bone rotations, the hips motion scaled to the model's size, expressions, and the gaze through `lookAtTarget`.
 
 ```swift
 let animation = try VRMAnimation(named: "walk.vrma")
@@ -197,81 +158,24 @@ controller.stop()
 
 MToon materials render by default on iOS and macOS. visionOS falls back to Unlit / PBR materials, because RealityKit's `CustomMaterial` is unavailable there.
 
-### Lighting
-
 ```swift
-model.setMToonLightDirection(SIMD3<Float>(0, 0, -1))
-// The direction, the light color and the ambient color in one write.
 model.setMToonLighting(direction: SIMD3<Float>(0, 0, -1),
                        color: SIMD3<Float>(1, 1, 1),
                        ambient: SIMD3<Float>(0.1, 0.1, 0.1))
 ```
 
-### Material shaders
-
 Both loaders take a chain of material shaders. Each material goes to the shaders in order, and one that no shader claims renders through the built-in Unlit / PBR path.
 
 ```swift
-// The default chain is [MToonShader()]: MToon with authored outlines.
+// The default chain is [MToonShader()].
 let noMToon = try VRMEntityLoader(named: "model.vrm", shaders: [])
 
 // Toon-shade a plain glTF, or a VRM whose materials are not MToon.
-// Pass .convertAll(MToonConversionStyle(...)) to tune the conversion.
 let converted = try GLTFEntityLoader(withURL: url, shaders: [MToonShader(source: .convertAll)])
 
-// Your own shader joins the same chain.
-final class MyShader: GLTFMaterialShader {
-    func makeMaterial(for context: GLTFMaterialShaderContext) throws -> GLTFShadedMaterial? {
-        // Return nil to pass the material on to the next shader / built-in path,
-        // or start from try context.standardMaterial() to adjust the standard result.
-        var material = UnlitMaterial()
-        if let texture = context.material.pbrMetallicRoughness?.baseColorTexture {
-            material.color = .init(texture: try context.materialTexture(withTextureIndex: texture.index))
-        }
-        return GLTFShadedMaterial(material: material)
-    }
-}
-
+// Your own GLTFMaterialShader joins the same chain.
 let custom = try VRMEntityLoader(withData: data, shaders: [MyShader(), MToonShader()])
 ```
-
-`GLTFShadedMaterial` can also carry extra render passes, such as MToon's outline, and a `makeAnimatableState` closure that lets VRM expressions animate a custom material. Edit a shader's runtime controls on that state type with `updateMaterialStates(_:)`.
-
-```swift
-entity.updateMaterialStates(GlowState.self) { state in
-    guard state.glow != 1 else { return false } // unchanged: nothing is pushed
-    state.glow = 1
-    return true
-}
-```
-
-### Custom Metal functions
-
-MToon can also draw with Metal functions of your own, built against `Sources/VRMRealityKit/Shaders/MToonRealityKit.h` from the revision you depend on. `MToonShader(userParameterCount:)` gives each material rows for the values your functions add. The MToon math (`MToonCore.h`, `MToonLayout.h`, `MToonSampling.h`) uses no RealityKit, so a renderer of your own can share it.
-
-MASK materials draw with `cutoutSurface` and `cutoutOutlineSurface`; only these may discard fragments. A MASK material that never cuts anything out draws as OPAQUE with the plain functions.
-
-```swift
-let library = try device.makeDefaultLibrary(bundle: .main)
-let shader = MToonShader(functions: MToonShaderFunctions(surface: .init(named: "myToonSurface", in: library)))
-
-// Read in the shader as mtoonUserParameter(textures, 0).
-entity.updateMaterialStates(MToonAnimatableMaterialState.self) { $0.setUserParameter(glow, at: 0) }
-```
-
-### Passes and draw order
-
-A pass can be built hidden and shown later with `setPassEnabled`, for the whole model or for the materials under a node.
-
-```swift
-let selection = entity.materialIndices(under: selectedNode)
-entity.setPassEnabled(true, named: "highlight", forMaterials: selection)
-entity.setPassEnabled(false, named: MToonShader.outlinePassName) // no MToon outlines
-```
-
-A pass whose geometry modifier moves vertices outside the mesh's bounds sets `applyBoundsBudget` to receive the room the loader widened the culling bounds by.
-
-A blended material also carries a `renderQueue`, the Unity-style draw order that VRM 0.x's `renderQueue` and MToon's `renderQueueOffsetNumber` express. `context.renderQueue(alphaMode:transparentWithZWrite:offset:)` derives it. Within one mesh, blended materials at different queues draw in queue order rather than by distance.
 
 </details>
 
@@ -289,20 +193,6 @@ entity.animations  // [GLTFAnimation]: index, name, duration
 let controller = try entity.playAnimation(at: 0, loops: true)  // same controller as above
 ```
 
-`loadEntity()` renders the asset's default scene and throws when the glTF names none. Pick a scene with `loadEntity(withSceneIndex:)`.
-
-A `clone(recursive:)` copy shares the loaded meshes and materials but not the animation bindings, so call `loadEntity()` again for a second animatable instance: the same loader shares the decoded textures and meshes between them. `snapshot()` takes a still copy in the model's current pose, with meshes and material parameters of its own, so it can be lit or recolored independently, and it is ready to render once returned.
-
-`setMaterialColor(_:for:ofMaterial:)` recolors one material at runtime, the same way a VRM expression's material color bind does:
-
-```swift
-if let glow = entity.gltf.materials.firstIndex(where: { $0.name == "Glow" }) {
-    entity.setMaterialColor(SIMD4<Float>(1, 0.2, 0.6, 1), for: .emissionColor, ofMaterial: glow)
-}
-```
-
-The rest-pose vertex data behind a model entity is readable through `gltfMeshGeometry`.
-
 </details>
 
 ## Edit and save glTF / VRM
@@ -310,11 +200,7 @@ The rest-pose vertex data behind a model entity is readable through `gltfMeshGeo
 <details>
 <summary>Details</summary>
 
-`GLTFEditableDocument` edits an asset's glTF JSON and writes it back out as a GLB. Fields VRMKit does not model are carried over untouched, and nothing already in the document changes index. It is a value type, so a copy taken before an edit keeps the document as it was. VRM edits are refused unless the document clearly declares VRM 1.0 or VRM 0.x.
-
-Indices are typed: `GLTFNodeIndex`, `GLTFMeshIndex`, `GLTFMaterialIndex` and `GLTFSceneIndex` keep one kind of index from reaching an edit that expects another.
-
-### Merge content into a model
+`GLTFEditableDocument` edits a glTF or VRM and writes it back out as a GLB, carrying over the fields VRMKit does not model. It merges other glTF content, edits the node graph, adds meshes, animations and spring bones, rewrites VRM metadata, and authors `.vrma` files.
 
 ```swift
 let vrm = try VRM(data: data)
@@ -326,64 +212,6 @@ if let hand = vrm.nodeIndex(of: .leftHand) {
 try document.serialize().write(to: outputURL)
 ```
 
-`append` copies a whole source document to the end of the arrays it belongs in and embeds its external resources into the GLB buffer. The source's default scene decides which copied nodes are drawn, or pass a scene with `append(_:sceneAt:under:)`. A source that cannot be rebased, such as one declaring an unknown extension or a VRM 0.x model, is refused rather than written out broken.
-
-The source's animations are rebased too, and `VRMEntity` plays them through the same `animations` and `playAnimation(at:)` as any glTF scene.
-
-`materials: .mtoon` writes the copied materials as MToon. A material that already has MToon is kept as it is, and others convert through the same `MToonConversionStyle` as `MToonShader(source: .convertAll)`. `convertMaterialsToMToon(at:style:)` does the same for materials already in the document.
-
-### Edit the node graph
-
-`addNode`, `setName` and `setTransform` edit the node graph by appending, never by renumbering, so the VRM extensions keep pointing at the same nodes. `detachNode` cuts a subtree off from its parent and scenes, and `moveNode(at:to:)` moves it under another node, or under the default scene's roots when given none.
-
-`prune()` drops what detached subtrees left behind and remaps the remaining indices. A node that something still references keeps its transform but stops drawing, so a humanoid bone or a spring joint stays in place. It returns the reclaimed BIN bytes and where every kept entry ended up:
-
-```swift
-let node = try document.addNode(name: "item")
-let result = try document.prune()
-let stillThere = result.newIndex(of: node)   // nil for a node the prune dropped
-```
-
-### Metadata and spring bones
-
-`setVRMThumbnail`, `setVRMName` and `setVRMAuthors` rewrite the model's metadata in whichever form the document uses, leaving every other field alone. They refuse values the version would not validate: VRM 1.0 requires a square thumbnail, a name and at least one author. License fields are left to the distributor, so they are not writable.
-
-`addVRM1SpringBone` and `addVRM0SpringBone` give merged content its motion. A `VRM1Spring` lists the joints a spring runs down, each below the one before it and each with its own parameters. A `VRM0SpringBoneGroup` names the nodes a swing starts at and swings everything below them. Springs are validated against `VRMC_springBone`. Colliders are not authored here.
-
-### Write a VRM animation
-
-`addRestSkeleton(of:)` copies a model's humanoid as the clip's skeleton, `addAnimation(name:tracks:)` adds keyframes, and `setVRMAnimationHumanoid` and `setVRMAnimationExpressions` declare them as `VRMC_vrm_animation`.
-
-```swift
-var document = GLTFEditableDocument()
-let skeleton = try document.addRestSkeleton(of: vrm)
-try document.setVRMAnimationHumanoid(skeleton.bones)
-try document.addAnimation(name: "wave", tracks: [
-    GLTFAnimationTrack(node: skeleton.bones[.rightUpperArm]!, times: [0, 1], values: .rotation([rest, raised])),
-])
-let vrma = try document.serialize()
-```
-
-### Build a mesh
-
-`GLTFEditableDocument()` starts an empty document, and `addMesh` fills it from vertex data without laying out accessors, buffer views and the GLB container by hand. A mesh without normals is flat shaded.
-
-```swift
-var document = GLTFEditableDocument()
-let plate = GLTFTriangleMesh(positions: positions,
-                             textureCoordinates: uvs,
-                             indices: [0, 1, 2, 0, 2, 3],
-                             material: GLTFSimpleMaterial(
-                                 baseColorImage: pngData,
-                                 baseColorSampler: GLTFTextureSampler(wrapS: .CLAMP_TO_EDGE,
-                                                                      wrapT: .CLAMP_TO_EDGE),
-                                 isUnlit: true))
-try document.addMesh(plate, name: "signboard")
-try document.serialize().write(to: outputURL)
-```
-
-`addMesh` supports one indexed triangle mesh with one material: positions, optional normals and texture coordinates, a base color factor, a PNG or JPEG image with its wrap and filter modes, unlit, alpha mode and double-sidedness. It returns the node it added and takes the same `materials: .mtoon` as `append`.
-
 </details>
 
 ## Renderer limitations
@@ -391,7 +219,7 @@ try document.serialize().write(to: outputURL)
 <details>
 <summary>Details</summary>
 
-RealityKit meshes and materials cannot express every part of glTF and MToon. Each case below logs a warning once per affected material.
+RealityKit meshes and materials cannot express every part of glTF and MToon.
 
 - Only triangle primitives are drawn; `POINTS` and `LINES` primitives are skipped.
 - `COLOR_0` vertex colors are ignored.

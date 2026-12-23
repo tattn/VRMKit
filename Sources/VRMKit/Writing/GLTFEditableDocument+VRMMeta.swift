@@ -8,8 +8,8 @@ extension GLTFEditableDocument {
 #if canImport(CoreGraphics)
     /// Replaces the model's thumbnail with a PNG or a JPEG.
     ///
-    /// A non-square image is refused, as VRM 1.0 requires. The old thumbnail is left
-    /// for ``prune()``, since a material may sample the same image.
+    /// A VRM 1.0 thumbnail is square, so a 1.0 model refuses any other image. The old
+    /// thumbnail is left for ``prune()``, since a material may sample the same image.
     public mutating func setVRMThumbnail(_ image: Data) throws {
         try atomically { document in
             let version = try document.vrmSpecVersion()
@@ -37,8 +37,8 @@ extension GLTFEditableDocument {
     }
 #endif
 
-    /// Sets the model's name, which VRM 0.x calls its title. An empty name is
-    /// refused, as VRM 1.0 requires one.
+    /// Sets the model's name, which VRM 0.x calls its title. A VRM 1.0 model refuses an
+    /// empty one.
     public mutating func setVRMName(_ name: String) throws {
         let version = try vrmSpecVersion()
         if version == .v1 {
@@ -55,7 +55,9 @@ extension GLTFEditableDocument {
     }
 
     /// Sets who made the model; VRM 0.x joins the names into its single `meta.author`.
-    /// An empty list or name is refused, as VRM 1.0 requires.
+    /// A VRM 1.0 model refuses an empty list or name.
+    ///
+    /// The license fields have no setter, since they are the distributor's to state.
     public mutating func setVRMAuthors(_ authors: [String]) throws {
         let version = try vrmSpecVersion()
         if version == .v1 {

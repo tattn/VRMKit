@@ -223,6 +223,10 @@ public final class VRMInstance: GLTFInstance {
 
     /// Starts playing a VRM animation (`.vrma`), retargeted onto this model's humanoid bones
     /// and expressions, and returns its controller.
+    ///
+    /// The hips motion scales to the model's size, and a gaze sets ``lookAtTarget``. A bone
+    /// the model lacks, such as the optional `upperChest`, hands its rotation to the bones
+    /// below it.
     @discardableResult
     public func playAnimation(_ animation: VRMAnimation,
                               animationIndex: Int = 0,
@@ -310,7 +314,7 @@ public final class VRMInstance: GLTFInstance {
     }
 
     /// Forgets the motion the spring bones carry between frames, so the next update starts
-    /// them at rest.
+    /// them at rest. Call it after teleporting the model, which would otherwise fling them.
     public func resetSpringBones() {
         springBones.reset()
     }
