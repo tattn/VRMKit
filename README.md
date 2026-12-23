@@ -48,7 +48,11 @@ For SceneKit rendering, use [0.10.0](https://github.com/tattn/VRMKit/releases/ta
 
 # Usage
 
-These examples cover the basics. The doc comments describe the full API.
+These examples cover the basics. The [documentation](https://tattn.github.io/VRMKit/documentation/) describes the full API, with guides to:
+
+- [Editing and saving models](https://tattn.github.io/VRMKit/documentation/vrmkit/editingandsaving/)
+- [Driving a model every frame](https://tattn.github.io/VRMKit/documentation/vrmrealitykit/drivingamodel/)
+- [Writing a material shader](https://tattn.github.io/VRMKit/documentation/vrmrealitykit/custommaterialshaders/)
 
 ## Load VRM
 
