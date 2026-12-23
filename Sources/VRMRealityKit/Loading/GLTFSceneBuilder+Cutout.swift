@@ -17,16 +17,21 @@ extension GLTFSceneBuilder {
         var decided = false
         if let material = try? cutoutCoverage(ofMaterialAt: index) {
             do {
-                let mask = try material.maskRequest.map {
-                    try GLTFCutoutCoverage.ImageAlpha(image(withImageIndex: $0.imageIndex)).mask(belowAlpha: $0.alphaThreshold)
-                }
-                decided = material.decide(mask)
+                decided = material.decide(try material.maskRequest.map(cutoutMask))
             } catch {
                 // An image that cannot be read leaves the material cut out.
             }
         }
         resources.cutoutsDrawnOpaque[index] = decided
         return decided
+    }
+
+    private func cutoutMask(_ request: GLTFCutoutCoverage.MaskRequest) throws -> GLTFCutoutMask {
+        if let cached = resources.cutoutMasks[request] { return cached }
+        let mask = try GLTFCutoutCoverage.ImageAlpha(image(withImageIndex: request.imageIndex))
+            .mask(belowAlpha: request.alphaThreshold)
+        resources.cutoutMasks[request] = mask
+        return mask
     }
 
     /// Decides every drawn MASK material not yet decided, in parallel off the actor.
@@ -42,11 +47,14 @@ extension GLTFSceneBuilder {
         let document = self.document
         let maxTextureDimension = resources.maxTextureDimension
         let decoded = DecodedImages(images: prepared.images)
+        let missing = Set(materials.compactMap(\.maskRequest)).subtracting(resources.cutoutMasks.keys)
         // A build making no textures has decoded none, so the image is decoded here, as the
         // texture pass would have, and dropped once read.
-        let decided = try await GLTFCutoutCoverage.decide(materials, image: { index in
+        let read = try await GLTFCutoutCoverage.masks(missing, image: { index in
             try decoded.images[index] ?? Self.clamped(document.image(at: index), to: maxTextureDimension)
         })
+        resources.cutoutMasks.merge(read) { _, read in read }
+        let decided = try await GLTFCutoutCoverage.decide(materials, masks: resources.cutoutMasks)
         for (index, draws) in decided {
             resources.cutoutsDrawnOpaque[index] = draws
         }

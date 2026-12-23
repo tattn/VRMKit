@@ -193,6 +193,11 @@ package enum GLTFCutoutCoverage {
     package struct MaskRequest: Hashable, Sendable {
         package let imageIndex: Int
         package let alphaThreshold: Int
+
+        package init(imageIndex: Int, alphaThreshold: Int) {
+            self.imageIndex = imageIndex
+            self.alphaThreshold = alphaThreshold
+        }
     }
 
 #if canImport(CoreGraphics)
@@ -204,33 +209,31 @@ package enum GLTFCutoutCoverage {
     /// - Parameter image: The image at an index, called off the caller's actor.
     package static func decide(_ materials: [Material],
                                image: @escaping @Sendable (Int) throws -> CGImage) async throws -> [Int: Bool] {
-        let imageIndices = Set(materials.compactMap(\.maskRequest?.imageIndex))
-        // Nil for an image that cannot be read.
-        let alphas = try await withThrowingTaskGroup(of: (Int, ImageAlpha?).self) { group in
-            for imageIndex in imageIndices {
+        try await decide(materials, masks: masks(Set(materials.compactMap(\.maskRequest)), image: image))
+    }
+
+    /// The masks `requests` ask for, read in parallel. An image asked for at several thresholds
+    /// is decoded once, and one that cannot be read has no mask.
+    ///
+    /// - Parameter image: The image at an index, called off the caller's actor.
+    package static func masks(_ requests: Set<MaskRequest>,
+                              image: @escaping @Sendable (Int) throws -> CGImage) async throws -> [MaskRequest: GLTFCutoutMask] {
+        try await withThrowingTaskGroup(of: [MaskRequest: GLTFCutoutMask].self) { group in
+            for (imageIndex, requests) in Dictionary(grouping: requests, by: \.imageIndex) {
                 group.addTask {
                     try Task.checkCancellation()
                     do {
-                        return (imageIndex, try ImageAlpha(image(imageIndex)))
+                        let alpha = try ImageAlpha(image(imageIndex))
+                        return Dictionary(uniqueKeysWithValues: requests.map { ($0, alpha.mask(belowAlpha: $0.alphaThreshold)) })
                     } catch let cancellation as CancellationError {
                         throw cancellation
                     } catch {
-                        return (imageIndex, nil)
+                        return [:]
                     }
                 }
             }
-            var alphas: [Int: ImageAlpha] = [:]
-            for try await (imageIndex, alpha) in group {
-                alphas[imageIndex] = alpha
-            }
-            return alphas
+            return try await group.reduce(into: [:]) { $0.merge($1) { mask, _ in mask } }
         }
-        return try await decide(materials, mask: { request in
-            guard let alpha = alphas[request.imageIndex] else {
-                throw VRMError._dataInconsistent("image \(request.imageIndex) cannot be decoded")
-            }
-            return alpha.mask(belowAlpha: request.alphaThreshold)
-        })
     }
 #endif
 
@@ -265,7 +268,14 @@ package enum GLTFCutoutCoverage {
             }
             return masks
         }
-        return try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
+        return try await decide(materials, masks: masks)
+    }
+
+    /// Which of `materials` draw opaque, by material index, decided in parallel. A material whose
+    /// mask is missing stays cut out.
+    package static func decide(_ materials: [Material],
+                               masks: [MaskRequest: GLTFCutoutMask]) async throws -> [Int: Bool] {
+        try await withThrowingTaskGroup(of: (Int, Bool).self) { group in
             for material in materials {
                 let mask = material.maskRequest.map { masks[$0] }
                 group.addTask {

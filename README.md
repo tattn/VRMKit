@@ -108,6 +108,14 @@ model.instance?.resetSpringBones() // after teleporting the model
 
 An app drawing the model with its own renderer passes `renderResources: .onDemand` to the loader, which skips the RealityKit textures, materials and meshes until `buildRenderResources()`.
 
+An app that loads an edited model again and again, such as an avatar editor, keeps the last loader and passes it to the next one, which then decodes and uploads only the images that changed:
+
+```swift
+let loader = VRMEntityLoader(vrm: editedVRM)
+await loader.reuseTextures(from: previousLoader)
+let entity = try await loader.loadEntity()
+```
+
 ## Expressions / blend shapes
 
 <img src="https://github.com/tattn/VRMKit/raw/main/.github/alicia_joy.png" width="100px" alt="joy" /><img src="https://github.com/tattn/VRMKit/raw/main/.github/alicia_angry.png" width="100px" alt="angry" /><img src="https://github.com/tattn/VRMKit/raw/main/.github/alicia_><.png" width="100px" alt="><" />

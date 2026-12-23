@@ -734,7 +734,7 @@ final class GLTFSceneBuilder {
         var work: [Int: TextureWork] = [:]
         func item(forTextureIndex textureIndex: Int) -> Int? {
             guard let source = gltf.textures[safe: textureIndex]?.imageSource else { return nil }
-            if work[source] == nil, prepared.images[source] == nil {
+            if work[source] == nil, prepared.images[source] == nil, !resources.reusedImages.contains(source) {
                 work[source] = TextureWork(imageIndex: source)
             }
             return source
@@ -1075,15 +1075,17 @@ final class GLTFSceneBuilder {
         let imageIndices = try textureIndices.map { try $0.map(gltf.imageIndex(ofTextureAt:)) }
         guard let textureIndex = textureIndices.compactMap({ $0 }).first,
               let imageIndex = imageIndices.compactMap({ $0 }).first else { return nil }
+        if let cached = resources.mtoonMaskCache[imageIndices] { return cached }
         // RealityKit keeps a grayscale image in one channel, which would read zero from the
         // green and blue the outline width and UV animation mask are read from.
         let isGrayscale = try image(withImageIndex: imageIndex).colorSpace?.model == .monochrome
-        guard Set(imageIndices.compactMap { $0 }).count > 1 || isGrayscale else {
-            return try texture(withTextureIndex: textureIndex, semantic: .raw)
+        let resource: TextureResource
+        if Set(imageIndices.compactMap { $0 }).count > 1 || isGrayscale {
+            let packed = try Self.channelPackedImage(try imageIndices.map { try $0.map(image(withImageIndex:)) })
+            resource = try makeTextureResource(packed, semantic: .raw)
+        } else {
+            resource = try texture(withTextureIndex: textureIndex, semantic: .raw)
         }
-        if let cached = resources.mtoonMaskCache[imageIndices] { return cached }
-        let packed = try Self.channelPackedImage(try imageIndices.map { try $0.map(image(withImageIndex:)) })
-        let resource = try makeTextureResource(packed, semantic: .raw)
         resources.mtoonMaskCache[imageIndices] = resource
         return resource
     }

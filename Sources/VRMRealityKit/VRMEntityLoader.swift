@@ -131,6 +131,15 @@ public final class VRMEntityLoader {
         resources.supportedRequiredExtensions
     }
 
+    /// Takes the textures `other` made from the images both models store as the same bytes, so
+    /// that loading an edited model again decodes and uploads only the images the edit changed.
+    ///
+    /// Call it before loading. Nothing is taken from a loader of another ``maxTextureDimension``
+    /// or ``outputColorSpace``, whose textures hold other pixels.
+    public func reuseTextures(from other: VRMEntityLoader) async {
+        await resources.reuseTextures(from: other.resources)
+    }
+
     /// Loads the model. A VRM is a single avatar, so an unnamed default scene is the one
     /// scene it holds.
     public func loadEntity() async throws -> VRMEntity {

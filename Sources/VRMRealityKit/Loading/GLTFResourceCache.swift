@@ -115,6 +115,8 @@ final class GLTFResourceCache {
     /// Whether each MASK material draws opaque, its cutout discarding nothing
     /// (``GLTFSceneBuilder/drawsCutoutOpaque(materialIndex:)``).
     var cutoutsDrawnOpaque: [Int: Bool] = [:]
+    /// The texels of each base color image that a MASK material cuts out.
+    var cutoutMasks: [GLTFCutoutCoverage.MaskRequest: GLTFCutoutMask] = [:]
 
     /// One glTF image decoded for one semantic: RealityKit bakes the semantic into the
     /// resource, so an image read as color and as a normal map is two.
@@ -127,11 +129,62 @@ final class GLTFResourceCache {
     /// Metal and roughness split out of one image's channels.
     var metallicRoughnessCache: [Int: (metal: TextureResource, rough: TextureResource)] = [:]
     var bakedTextureCache: [GLTFBakedImageKey: TextureResource] = [:]
-    /// MToon's single-channel maps packed into one texture, keyed by the images the red,
+    /// The texture MToon's single-channel maps are read from, keyed by the images its red,
     /// green and blue channels come from.
     var mtoonMaskCache: [[Int?]: TextureResource] = [:]
+    /// The images whose textures came from another loader, which the prepare pass leaves
+    /// undecoded. A texture they still lack is made when a material asks for it.
+    private(set) var reusedImages: Set<Int> = []
     /// Keyed by glTF sampler index; nil is the texture that names no sampler.
     var samplerCache: [Int?: MaterialParameters.Texture.Sampler] = [:]
+
+    /// Takes what `other` made of the images both documents store as the same bytes.
+    func reuseTextures(from other: GLTFResourceCache) async {
+        // Either one changes the pixels a texture is made from.
+        guard other.maxTextureDimension == maxTextureDimension, other.outputColorSpace == outputColorSpace else { return }
+        let sources = await Self.sameImages(in: document, as: other.texturedImages, of: other.document)
+        for (image, source) in sources {
+            for (key, texture) in other.textureCache where key.imageIndex == source {
+                textureCache[.init(imageIndex: image, semantic: key.semantic)] = texture
+            }
+            for (key, texture) in other.bakedTextureCache where key.imageIndex == source {
+                bakedTextureCache[.init(imageIndex: image, bake: key.bake)] = texture
+            }
+            for (key, mask) in other.cutoutMasks where key.imageIndex == source {
+                cutoutMasks[.init(imageIndex: image, alphaThreshold: key.alphaThreshold)] = mask
+            }
+            metallicRoughnessCache[image] = other.metallicRoughnessCache[source]
+        }
+        let images = Dictionary(sources.map { ($1, $0) }) { min($0, $1) }
+        for (key, texture) in other.mtoonMaskCache where key.allSatisfy({ $0.map { images[$0] != nil } ?? true }) {
+            mtoonMaskCache[key.map { $0.flatMap { images[$0] } }] = texture
+        }
+        reusedImages.formUnion(sources.keys)
+    }
+
+    /// The images a texture was made from.
+    private var texturedImages: Set<Int> {
+        Set(textureCache.keys.map(\.imageIndex))
+            .union(bakedTextureCache.keys.map(\.imageIndex))
+            .union(metallicRoughnessCache.keys)
+            .union(mtoonMaskCache.keys.joined().compactMap { $0 })
+    }
+
+    /// The image of `other` among `candidates` holding the same bytes as each image of
+    /// `document` that has one, by the index in `document`.
+    @concurrent
+    private nonisolated static func sameImages(in document: GLTFDocument, as candidates: Set<Int>,
+                                               of other: GLTFDocument) async -> [Int: Int] {
+        let stored = candidates.sorted().compactMap { index in
+            (try? other.imageData(at: index)).map { (index: index, data: $0) }
+        }
+        var same: [Int: Int] = [:]
+        for index in document.gltf.images.indices {
+            guard let data = try? document.imageData(at: index) else { continue }
+            same[index] = stored.first { $0.data == data }?.index
+        }
+        return same
+    }
 
     // MARK: - Logging
 
