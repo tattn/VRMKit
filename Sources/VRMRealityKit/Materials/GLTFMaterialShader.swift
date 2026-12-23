@@ -111,7 +111,7 @@ public struct GLTFMaterialShaderContext {
     /// How ``material`` cuts out or blends, with the VRM 0.x shader metadata taking
     /// priority over the glTF alpha mode as UniVRM reads it. A MASK material that would
     /// discard nothing resolves to `.OPAQUE`, since a draw that may discard forgoes the
-    /// GPU's rejection of hidden fragments (``GLTFCutoutCoverage``).
+    /// GPU's rejection of hidden fragments.
     public var resolvedAlphaMode: GLTF.Material.AlphaMode {
         let authored = authoredAlphaMode
         guard authored == .MASK, builder.drawsCutoutOpaque(materialIndex: materialIndex) else { return authored }

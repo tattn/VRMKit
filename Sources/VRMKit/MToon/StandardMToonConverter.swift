@@ -1,7 +1,7 @@
 import SIMDCompat
 
 /// Synthesizes an ``MToonMaterialDescriptor`` from a standard Unlit / PBR glTF
-/// material, the way ``VRM0MToonProperty`` does from a VRM 0.x property.
+/// material, the way `VRM0MToonProperty` does from a VRM 0.x property.
 public enum StandardMToonConverter {
     public static func convert(material: GLTF.Material,
                                 vrm0Property: VRM0.MaterialProperty? = nil,

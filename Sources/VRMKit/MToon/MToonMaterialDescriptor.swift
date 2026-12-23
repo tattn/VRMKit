@@ -8,7 +8,7 @@ import SIMDCompat
 /// Canonical `VRMC_materials_mtoon` 1.0 material model that the extension, the VRM 0.x
 /// material property and converted standard materials are read into and written from.
 ///
-/// Declares no initializer so the memberwise one stays available to ``VRM0MToonProperty``.
+/// Declares no initializer so the memberwise one stays available to `VRM0MToonProperty`.
 public struct MToonMaterialDescriptor: Equatable, Sendable {
     public enum CullMode: Sendable {
         case none

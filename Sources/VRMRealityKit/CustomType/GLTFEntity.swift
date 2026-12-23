@@ -267,7 +267,7 @@ public class GLTFEntity: Entity {
         components.set(GLTFComponent(document: document, sceneIndex: sceneIndex, outputColorSpace: outputColorSpace))
     }
 
-    /// Also builds the `clone(recursive:)` copies, which inherit the ``GLTFComponent``
+    /// Also builds the `clone(recursive:)` copies, which inherit the `GLTFComponent`
     /// but not the runtime bindings.
     public required init() {
         super.init()

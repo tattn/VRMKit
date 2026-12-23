@@ -50,7 +50,7 @@ public final class VRMEntity: GLTFEntity {
         components.set(VRMUpdateComponent())
     }
 
-    /// Also builds the `clone(recursive:)` copies, which inherit the ``VRMComponent``
+    /// Also builds the `clone(recursive:)` copies, which inherit the `VRMComponent`
     /// but not the runtime bindings, so they only render.
     public required init() {
         super.init()

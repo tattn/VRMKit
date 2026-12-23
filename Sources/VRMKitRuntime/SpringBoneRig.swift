@@ -31,7 +31,7 @@ package enum SpringBoneSimulation {
     static let endOfFrameTolerance: Float = 1e-3
 }
 
-/// How a ``SpringBoneRig`` swings.
+/// How a model's spring bones swing.
 public struct SpringBoneConfiguration: Sendable {
     /// A world-space force added to every joint, scaled like gravity: wind.
     public var externalForce: SIMD3<Float>

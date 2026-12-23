@@ -121,6 +121,8 @@ public final class GLTFAsset: Sendable {
     /// Reads a plain glTF's scene, its default one unless told otherwise. The vertex data of
     /// its meshes decodes concurrently.
     ///
+    /// - Parameter document: the glTF to read.
+    /// - Parameter sceneIndex: the scene to read, nil for the default one.
     /// - Parameter cutoutCoverage: how to tell the MASK materials that discard nothing
     ///   (``GLTFMaterialData/resolvedAlphaMode``). A reader that never draws the model can pass
     ///   ``GLTFCutoutCoverageSource/none``.
@@ -136,6 +138,7 @@ public final class GLTFAsset: Sendable {
 
     /// Reads a VRM's scene, with VRM's morph target sharing.
     ///
+    /// - Parameter vrm: the model to read.
     /// - Parameter preparesFirstPerson: whether to cut the head's triangles out of every
     ///   `auto` mesh. The cut walks every skinned vertex, so a renderer that never draws the
     ///   model from its own eyes can skip it; an `auto` mesh then draws whole in
