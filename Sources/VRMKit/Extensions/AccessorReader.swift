@@ -171,34 +171,52 @@ package struct AccessorReader: Sendable {
     ///
     /// - Precondition: `destination` has room for them, and every source is below ``count``.
     package func writeFloatComponents(at sources: [UInt32]?, to destination: UnsafeMutablePointer<Float>) {
-        let elementSize = componentsPerElement * bytesPerComponent
-        // Tightly packed floats are already the little-endian bytes of the result: one copy.
-        if sources == nil, sparse == nil, componentType == .float, byteStride == elementSize {
-            guard count > 0 else { return }
-            base.withUnsafeBytes { raw in
-                if let start = raw.baseAddress {
-                    memcpy(destination, start + byteOffset, count * elementSize)
+        if let sources {
+            withElements { elements in
+                for (index, source) in sources.enumerated() {
+                    writeComponents(of: elements[Self.checked(source, below: count)],
+                                    to: destination + index * componentsPerElement)
                 }
             }
             return
         }
-        withElements { elements in
-            var next = destination
-            func write(_ element: UnsafeRawPointer) {
-                for component in 0..<componentsPerElement {
-                    next.initialize(to: accessor.floatComponent(base: element, offset: bytesPerComponent * component))
-                    next += 1
-                }
+        writeStoredComponents(to: destination)
+        // Over the stored elements, rather than looking each one up in the substitution.
+        sparse?.withLocations { substituted in
+            for position in 0..<substituted.count {
+                writeComponents(of: substituted.values(at: position),
+                                to: destination + substituted.element(at: position) * componentsPerElement)
             }
-            if let sources {
-                for source in sources {
-                    write(elements[Self.checked(source, below: count)])
-                }
-            } else {
-                for index in 0..<count {
-                    write(elements[index])
-                }
+        }
+    }
+
+    /// Every element as the buffer view stores it, before the sparse substitution.
+    private func writeStoredComponents(to destination: UnsafeMutablePointer<Float>) {
+        guard count > 0 else { return }
+        base.withUnsafeBytes { raw in
+            guard let start = raw.baseAddress.map({ $0 + byteOffset }) else { return }
+            let elementSize = componentsPerElement * bytesPerComponent
+            // Tightly packed floats are already the little-endian bytes of the result: one copy.
+            if componentType == .float, byteStride == elementSize {
+                memcpy(destination, start, count * elementSize)
+                return
             }
+            for index in 0..<count {
+                writeComponents(of: start + index * byteStride, to: destination + index * componentsPerElement)
+            }
+        }
+    }
+
+    private func writeComponents(of element: UnsafeRawPointer, to destination: UnsafeMutablePointer<Float>) {
+        // Plain floats load directly, without dispatching per component.
+        if componentType == .float {
+            for component in 0..<componentsPerElement {
+                destination[component] = element.loadUnaligned(fromByteOffset: 4 * component, as: Float.self)
+            }
+            return
+        }
+        for component in 0..<componentsPerElement {
+            destination[component] = accessor.floatComponent(base: element, offset: bytesPerComponent * component)
         }
     }
 
@@ -208,20 +226,18 @@ package struct AccessorReader: Sendable {
     }
 
     private func elements<Element>(at sources: [UInt32]?, _ make: (UnsafeRawPointer) -> Element) -> [Element] {
-        var result: [Element] = []
-        result.reserveCapacity(sources?.count ?? count)
-        withElements { elements in
-            if let sources {
-                for source in sources {
-                    result.append(make(elements[Self.checked(source, below: count)]))
-                }
-            } else {
-                for index in 0..<count {
-                    result.append(make(elements[index]))
+        let total = sources?.count ?? count
+        // Written in place: called from another module this stays unspecialized, where every `append`
+        // looks the array's metadata up and costs more than reading the element.
+        return [Element](unsafeUninitializedCapacity: total) { buffer, initialized in
+            withElements { elements in
+                for index in 0..<total {
+                    let element = sources.map { Self.checked($0[index], below: count) } ?? index
+                    buffer.initializeElement(at: index, to: make(elements[element]))
                 }
             }
+            initialized = total
         }
-        return result
     }
 
     private static func checked(_ source: UInt32, below count: Int) -> Int {
@@ -408,6 +424,16 @@ private struct SparseSubstitution: Sendable {
         let values: UnsafeRawPointer
         let valueStride: Int
 
+        /// The element the substitution at `position` replaces.
+        func element(at position: Int) -> Int {
+            Int(indexReader.load(base: indices, offset: position * indexStride))
+        }
+
+        /// Where the bytes of the substitution at `position` start.
+        func values(at position: Int) -> UnsafeRawPointer {
+            values + position * valueStride
+        }
+
         /// Where the substituted bytes of `element` start, or nil for an element the
         /// substitution leaves alone.
         func values(of element: Int) -> UnsafeRawPointer? {
@@ -415,8 +441,8 @@ private struct SparseSubstitution: Sendable {
             var high = count
             while low < high {
                 let middle = (low + high) / 2
-                let index = Int(indexReader.load(base: indices, offset: middle * indexStride))
-                if index == element { return values + middle * valueStride }
+                let index = self.element(at: middle)
+                if index == element { return values(at: middle) }
                 if index < element {
                     low = middle + 1
                 } else {

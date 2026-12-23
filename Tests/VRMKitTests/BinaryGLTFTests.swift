@@ -49,6 +49,42 @@ struct BinaryGLTFTests {
         #expect(try reader.unsignedElements(.SCALAR, at: [3, 0, 3, 2]) { $0(0) } == [23, 10, 23, 12])
     }
 
+    /// Every component at once reads the same values as element by element, whether the floats
+    /// are packed, interleaved or stored as normalized integers.
+    @Test
+    func testReaderWritesComponentsThroughASparseSubstitution() throws {
+        func floats(_ values: [Float]) -> Data { values.withUnsafeBytes { Data($0) } }
+        func reader(_ componentType: Int, normalized: Bool = false, _ base: Data, stride: Int?,
+                    values: Data) throws -> AccessorReader {
+            try AccessorReader(accessor: accessor("""
+                {"bufferView": 0, "count": 3, "componentType": \(componentType), "type": "VEC2",
+                 "normalized": \(normalized),
+                 "sparse": {"count": 2,
+                            "indices": {"bufferView": 1, "componentType": 5121},
+                            "values": {"bufferView": 2}}}
+                """)) { view in
+                view == 0 ? (base, stride) : (view == 1 ? Data([0, 2]) : values, nil)
+            }
+        }
+
+        let packed = try reader(5126, floats([1, 2, 3, 4, 5, 6]), stride: nil, values: floats([7, 8, 9, 10]))
+        #expect(packed.floatComponents() == [7, 8, 3, 4, 9, 10])
+        let interleaved = try reader(5126, floats([1, 2, 0, 3, 4, 0, 5, 6, 0]), stride: 12, values: floats([7, 8, 9, 10]))
+        #expect(interleaved.floatComponents() == [7, 8, 3, 4, 9, 10])
+        let normalized = try reader(5121, normalized: true, Data([0, 255, 255, 0, 0, 0]), stride: nil,
+                                    values: Data([255, 255, 0, 255]))
+        #expect(normalized.floatComponents() == [1, 1, 1, 0, 0, 1])
+
+        for reader in [packed, interleaved, normalized] {
+            #expect(try reader.floatElements(.VEC2) { [$0(0), $0(1)] }.flatMap(\.self) == reader.floatComponents())
+            let gathered = [Float](unsafeUninitializedCapacity: 4) { buffer, initialized in
+                reader.writeFloatComponents(at: [2, 1], to: buffer.baseAddress!)
+                initialized = 4
+            }
+            #expect(try reader.floatElements(.VEC2, at: [2, 1]) { [$0(0), $0(1)] }.flatMap(\.self) == gathered)
+        }
+    }
+
     private func bytes(_ json: String, in view: Data, stride: Int? = nil) throws -> [[UInt32]] {
         let accessor = try accessor(json)
         let components = numberOfComponents(of: accessor.type)
