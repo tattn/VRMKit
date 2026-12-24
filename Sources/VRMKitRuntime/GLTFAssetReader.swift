@@ -57,17 +57,22 @@ package struct GLTFAssetReader: Sendable {
 
         var texcoordSelections: [Int: GLTFGeometryDecoder.TexcoordSelection] = [:]
         var samplingNormalTexture: Set<Int> = []
+        var blended: Set<Int> = []
         for (index, material) in gltf.materials.enumerated() {
             let resolved = Self.resolvedTexCoord(of: material)
             texcoordSelections[index] = .init(selected: resolved.selected, isMixed: resolved.isMixed)
-            if Self.samplesNormalTexture(material,
-                                         materialProperty: profile?.vrm0MaterialProperty(atMaterialIndex: index)) {
+            let materialProperty = profile?.vrm0MaterialProperty(atMaterialIndex: index)
+            if Self.samplesNormalTexture(material, materialProperty: materialProperty) {
                 samplingNormalTexture.insert(index)
+            }
+            if GLTF.Material.AlphaMode(vrm0: materialProperty, fallback: material.alphaMode) == .BLEND {
+                blended.insert(index)
             }
         }
         decoder = GLTFGeometryDecoder(accessors: accessors,
                                       texcoordSelections: texcoordSelections,
                                       materialsSamplingNormalTexture: samplingNormalTexture,
+                                      blendedMaterials: blended,
                                       jointIndexRemaps: skins.map(\.jointIndexRemap).enumerated()
                                           .reduce(into: [:]) { $0[$1.offset] = $1.element })
     }

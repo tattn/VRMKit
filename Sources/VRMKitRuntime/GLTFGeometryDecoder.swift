@@ -62,16 +62,21 @@ package struct GLTFGeometryDecoder: Sendable {
     /// The materials that sample a normal map, which is what decides whether a
     /// primitive needs a tangent basis generating.
     package let materialsSamplingNormalTexture: Set<Int>
+    /// The materials that blend, whose triangles show through each other in the order the
+    /// document lists them.
+    package let blendedMaterials: Set<Int>
     /// Each skin's glTF joint index to skeleton joint index mapping.
     package let jointIndexRemaps: [Int: [Int]]
 
     package init(accessors: AccessorReaderCache,
                  texcoordSelections: [Int: TexcoordSelection],
                  materialsSamplingNormalTexture: Set<Int>,
+                 blendedMaterials: Set<Int>,
                  jointIndexRemaps: [Int: [Int]]) {
         self.accessors = accessors
         self.texcoordSelections = texcoordSelections
         self.materialsSamplingNormalTexture = materialsSamplingNormalTexture
+        self.blendedMaterials = blendedMaterials
         self.jointIndexRemaps = jointIndexRemaps
     }
 
@@ -178,7 +183,7 @@ package struct GLTFGeometryDecoder: Sendable {
             )
         }
 
-        let sources: [UInt32]?
+        var sources: [UInt32]?
         if normals == nil {
             // Flat shading needs a normal per triangle corner, so every attribute is read
             // along the triangle list, which draws each corner once.
@@ -188,8 +193,15 @@ package struct GLTFGeometryDecoder: Sendable {
             sources = Self.drawnVertices(renumbering: &indices, vertexCount: vertexCount)
         }
 
-        geometry.indices = indices
         geometry.positions = try Self.vector3s(positions, at: sources)
+        // A flat shaded primitive shares no vertex between its triangles.
+        if normals != nil, !(primitive.material.map(blendedMaterials.contains) ?? false),
+           let order = GLTFVertexReuse.reordered(indices, positions: geometry.positions) {
+            indices = order.indices
+            geometry.positions = order.vertices.map { geometry.positions[Int($0)] }
+            sources = sources.map { sources in order.vertices.map { sources[Int($0)] } } ?? order.vertices
+        }
+        geometry.indices = indices
         geometry.normals = try normals.map { try Self.vector3s($0, at: sources) }
             ?? Self.flatNormals(positions: geometry.positions)
         geometry.texcoords = try texcoords.map { try Self.vector2s($0, at: sources) } ?? []
@@ -223,17 +235,10 @@ package struct GLTFGeometryDecoder: Sendable {
     ///
     /// - Precondition: every index is below `vertexCount`.
     package static func drawnVertices(renumbering indices: inout [UInt32], vertexCount: Int) -> [UInt32]? {
-        var renumbered = [UInt32](repeating: .max, count: vertexCount)
-        var drawn: [UInt32] = []
-        for index in indices where renumbered[Int(index)] == .max {
-            renumbered[Int(index)] = UInt32(drawn.count)
-            drawn.append(index)
-        }
-        guard drawn.count < vertexCount else { return nil }
-        for position in indices.indices {
-            indices[position] = renumbered[Int(indices[position])]
-        }
-        return drawn
+        let order = GLTFVertexReuse.Order(renumbering: indices, vertexCount: vertexCount)
+        guard order.vertices.count < vertexCount else { return nil }
+        indices = order.indices
+        return order.vertices
     }
 
     package struct TexcoordSelection: Sendable {
